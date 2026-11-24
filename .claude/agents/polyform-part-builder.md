@@ -88,7 +88,7 @@ instead.
 | `vector2.Vector[float64]` | `{"x", "y"}` | `{"x":1,"y":2}` |
 | `vector3.Vector[float64]` | `{"x", "y", "z"}` | `{"x":1,"y":2,"z":3}` |
 | `vector4.Vector[float64]` | `{"x", "y", "z", "w"}` | `{"x":1,"y":2,"z":3,"w":1}` |
-| `[]float64`, `[]int`, `[]string` | array of the scalar | `[0.5, 1, 2]` |
+| `[]float64`, `[]int`, `[]string`, `[]bool` | array of the scalar | `[0.5, 1, 2]` |
 | `[]vector2.Vector[float64]` / `[int]` | array of `{"x","y"}` | `[{"x":-1,"y":-1},{"x":1,"y":-1},{"x":0,"y":1}]` — a 2D outline, what `extrude.OutlineNode` sweeps |
 | `[]vector3.Vector[float64]` / `[int]` | array of `{"x","y","z"}` | `[{"x":0,"y":0,"z":0},{"x":1,"y":0,"z":0}]` |
 | `quaternion.Quaternion` | `{"x", "y", "z", "w"}`, a unit quaternion; missing fields read as identity | 90° about Y: `{"x":0,"y":0.7071068,"z":0,"w":0.7071068}` |

@@ -59,6 +59,8 @@ than spending a `search_node_types`/`get_node_types` pair.**
 | `math.MaxNode[float64]` | In | `Float 64`, Int |
 | `drawing/coloring.ToVectorNode` | In | `Vector 3`, `Vector 4` |
 | `math.RemapNode[float64]` | Value, `In Min`, `In Max`, `Out Min`, `Out Max` | Out |
+| `math.ClampNode[float64]` | Value, Min, Max | Out |
+| `math.SmoothStepNode` | Value, From, To | Out |
 | `github.com/EliCDavis/polyform/generator/parameter.Value[float64]` | *(none)* | Value |
 | `github.com/EliCDavis/polyform/generator/parameter.Value[github.com/EliCDavis/polyform/drawing/coloring.Color]` | *(none)* | Value |
 

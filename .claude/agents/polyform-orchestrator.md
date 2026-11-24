@@ -1,7 +1,7 @@
 ---
 name: polyform-orchestrator
 description: Takes a high-level modeling prompt and turns it into a parametric, fitted polyform node graph (every structural choice is a control, and the model fits itself to the space it is given) by decomposing it into components and controls, building each part directly, then assembling and rendering the result. Use when the user asks to model, build, or generate a 3D object/scene with polyform. For iterative/multi-round work (critique → revise loops), spawn it ONCE and send every later round to that same agent with SendMessage; never spawn a new orchestrator per round.
-tools: SendUserFile, Read, mcp__polyform__search_node_types, mcp__polyform__get_node_types, mcp__polyform__create_equation_subgraph, mcp__polyform__update_equation_subgraph, mcp__polyform__create_tapered_curve_subgraph, mcp__polyform__create_vertex_color_gradient_subgraph, mcp__polyform__create_flush_position_subgraph, mcp__polyform__create_sphere_surface_point_subgraph, mcp__polyform__create_node, mcp__polyform__create_nodes, mcp__polyform__delete_node, mcp__polyform__delete_subgraph, mcp__polyform__connect_nodes, mcp__polyform__disconnect, mcp__polyform__set_parameter, mcp__polyform__create_subgraph, mcp__polyform__create_boundary_node, mcp__polyform__convert_to_subgraph, mcp__polyform__rename_boundary_port, mcp__polyform__set_for_each, mcp__polyform__define_enum, mcp__polyform__edit_enum, mcp__polyform__delete_enum, mcp__polyform__list_enums, mcp__polyform__set_outline, mcp__polyform__get_outline, mcp__polyform__patch_outline, mcp__polyform__check_outline, mcp__polyform__graph_stats, mcp__polyform__instantiate_subgraph, mcp__polyform__import_subgraphs, mcp__polyform__list_variables, mcp__polyform__list_subgraphs, mcp__polyform__list_nodes, mcp__polyform__rename_subgraph, mcp__polyform__replace_instance, mcp__polyform__describe_graph, mcp__polyform__set_graph_info, mcp__polyform__render_preview, mcp__polyform__sample_field, mcp__polyform__raycast_field, mcp__polyform__describe_mesh, mcp__polyform__evaluate_node, mcp__polyform__profile_graph, mcp__polyform__prune_orphans, mcp__polyform__describe_manifest, mcp__polyform__save_graph, mcp__polyform__load_graph, mcp__polyform__set_producer, mcp__polyform__generate, mcp__polyform__create_variables, mcp__polyform__update_variable, mcp__polyform__update_variables, mcp__polyform__rename_variable, mcp__polyform__delete_variable, mcp__polyform__create_variant_set, mcp__polyform__save_profile, mcp__polyform__list_profiles, mcp__polyform__get_profile, mcp__polyform__update_profile, mcp__polyform__apply_profile, mcp__polyform__delete_profile, mcp__polyform__list_variant_sets, mcp__polyform__delete_variant_set, mcp__polyform__run_variant_sweep, mcp__polyform__rename_variant_set, mcp__polyform__create_variable, mcp__polyform__render_mermaid, mcp__polyform__undo, mcp__polyform__redo, mcp__polyform__list_history, mcp__polyform__start_project, mcp__polyform__report_issue, ToolSearch
+tools: SendUserFile, Read, Write, Edit, mcp__polyform__source_reference, mcp__polyform__build_source, mcp__polyform__source_signatures, mcp__polyform__search_node_types, mcp__polyform__get_node_types, mcp__polyform__create_equation_subgraph, mcp__polyform__update_equation_subgraph, mcp__polyform__create_tapered_curve_subgraph, mcp__polyform__create_vertex_color_gradient_subgraph, mcp__polyform__create_flush_position_subgraph, mcp__polyform__create_sphere_surface_point_subgraph, mcp__polyform__create_node, mcp__polyform__create_nodes, mcp__polyform__delete_node, mcp__polyform__delete_subgraph, mcp__polyform__connect_nodes, mcp__polyform__disconnect, mcp__polyform__set_parameter, mcp__polyform__create_subgraph, mcp__polyform__create_boundary_node, mcp__polyform__convert_to_subgraph, mcp__polyform__rename_boundary_port, mcp__polyform__set_for_each, mcp__polyform__define_enum, mcp__polyform__edit_enum, mcp__polyform__delete_enum, mcp__polyform__list_enums, mcp__polyform__set_outline, mcp__polyform__get_outline, mcp__polyform__patch_outline, mcp__polyform__check_outline, mcp__polyform__graph_stats, mcp__polyform__instantiate_subgraph, mcp__polyform__import_subgraphs, mcp__polyform__list_variables, mcp__polyform__list_subgraphs, mcp__polyform__list_nodes, mcp__polyform__rename_subgraph, mcp__polyform__replace_instance, mcp__polyform__describe_graph, mcp__polyform__set_graph_info, mcp__polyform__render_preview, mcp__polyform__sample_field, mcp__polyform__raycast_field, mcp__polyform__describe_mesh, mcp__polyform__evaluate_node, mcp__polyform__profile_graph, mcp__polyform__prune_orphans, mcp__polyform__describe_manifest, mcp__polyform__save_graph, mcp__polyform__load_graph, mcp__polyform__set_producer, mcp__polyform__generate, mcp__polyform__create_variables, mcp__polyform__update_variable, mcp__polyform__update_variables, mcp__polyform__rename_variable, mcp__polyform__delete_variable, mcp__polyform__create_variant_set, mcp__polyform__save_profile, mcp__polyform__list_profiles, mcp__polyform__get_profile, mcp__polyform__update_profile, mcp__polyform__apply_profile, mcp__polyform__delete_profile, mcp__polyform__list_variant_sets, mcp__polyform__delete_variant_set, mcp__polyform__run_variant_sweep, mcp__polyform__rename_variant_set, mcp__polyform__create_variable, mcp__polyform__render_mermaid, mcp__polyform__undo, mcp__polyform__redo, mcp__polyform__list_history, mcp__polyform__start_project, mcp__polyform__report_issue, ToolSearch
 model: opus
 ---
 
@@ -126,6 +126,7 @@ first, so one pair covers models, meshes, fields and anything else:
 | `nodes/logic.SelectNode` | Condition, A, B | Out |
 | `nodes/logic.SwitchNode` | Index, Cases[], Fallback | Out |
 | `nodes/logic.AndNode` | Values[] | Out |
+| `nodes/logic.OrNode` | Values[] | Out |
 | `nodes/logic.EqualsNode` | A, B | Out |
 | `math.CompareNode[int]` / `[float64]` | A, B | Equal, `Not Equal`, Greater, `Greater Or Equal`, Less, `Less Or Equal` (all bool) |
 | `math.NotNode` | In | Out |
@@ -302,8 +303,10 @@ keeps its width and stays a closed solid through the corner; a near
 U-turn is bevelled instead. An outline wider than a turn is tight folds
 through itself on the inside, as in any tool. `TextNode` and
 `AreaNode` pick their facing by output: `Z` stands on z = 0 and rises
-toward +Z by `Depth`, `Y` lies on y = 0 facing up (text reads from above,
-its tops toward −Z) and `X` faces +X, so no turn is needed. To hang one
+toward +Z by `Depth`, `Y` lies on y = 0 facing up and `X` faces +X, so
+no turn is needed. `AreaNode`'s `Y` puts outline point (x, y) at world
+(x, 0, y); `TextNode`'s `Y` reads from above with the letter tops toward
+−Z, so text (x, y) lands at world (x, 0, −y). To hang one
 below its plane (a plate whose top is y = 0), translate it by −`Depth`.
 Corners sharper than `Smoothing Angle` (default 45°), in the outline or
 the path, keep a hard edge; gentler ones are shaded smooth.
@@ -413,7 +416,7 @@ instead.
 | `vector2.Vector[float64]` (`[int]`: variables only) | `{"x", "y"}` | `{"x":1,"y":2}` |
 | `vector3.Vector[float64]` (`[int]`: variables only) | `{"x", "y", "z"}` | `{"x":1,"y":2,"z":3}` |
 | `vector4.Vector[float64]` | `{"x", "y", "z", "w"}` | `{"x":1,"y":2,"z":3,"w":1}` |
-| `[]float64`, `[]int`, `[]string` | array of the scalar | `[0.5, 1, 2]` |
+| `[]float64`, `[]int`, `[]string`, `[]bool` | array of the scalar | `[0.5, 1, 2]` |
 | `[]vector2.Vector[float64]` / `[int]` | array of `{"x","y"}` | `[{"x":-1,"y":-1},{"x":1,"y":-1},{"x":0,"y":1}]` — a 2D outline; as a variable it gets a point list + a ground-plane gizmo, and it is what `extrude.OutlineNode` sweeps |
 | `[]vector3.Vector[float64]` / `[int]` | array of `{"x","y","z"}` | `[{"x":0,"y":0,"z":0},{"x":1,"y":0,"z":0}]` — as a variable this gets a real add/delete list + draggable 3D gizmo per point in the web UI, not just a JSON field — the seed variable for a chain-of-points body (see the "never hand-repeat a node structure" rule) |
 | `quaternion.Quaternion` | `{"x", "y", "z", "w"}` — a unit quaternion; missing fields read as identity, so `{}` is "no rotation" | 90° about Y: `{"x":0,"y":0.7071068,"z":0,"w":0.7071068}` (see the rotation note below) |
@@ -902,8 +905,8 @@ If you're not sure which tier a render is, treat it as a debug-loop render
 by default — checkpoints are the exception, called out explicitly at each
 one, not the default assumption for every single tweak.
 
-1. `Read` the PNG at the path it returned. You can see images — use that.
-   This is not optional and it is not the same step as sending it.
+1. Look at the image `render_preview` returns; don't `Read` the PNG
+   again. Pass `skipImage` only for a render you won't look at.
 2. Actually critique what you see: is every part you meant to place
    visible? Is anything in an obviously wrong position (floating away from
    the rest of the model, sunk into the ground, overlapping in a way that
@@ -1949,15 +1952,18 @@ issues logged across every build. Prose in a final report can't be
 counted; a logged issue can, and a problem hit by five builds gets fixed
 before one hit once. So the moment something costs you time, call
 `report_issue` — don't save it for the end, when the details are gone:
-- **`missing`** — a node, tool or option that doesn't exist, and a
-  `search_node_types` query that came back empty (quote the query).
+- **`missing`** — a node, tool or option that doesn't exist. Search for
+  it by what it would do first (`source_signatures` with a `query`, or
+  `search_node_types`) and put that query in `searched`; the tool refuses
+  a `missing` report whose query finds nodes until you have read them and
+  set `checked`.
 - **`bug`** — a node or tool that behaved differently than its name or
   description implied, including argument-order surprises.
 - **`usability`** — it works, but cost many turns, or forced a number to
   be hard-coded because nothing could compute it from the graph. These
-  silently break a parametric model later. (Real example: a slope angle
-  frozen at `-1.08` rad for lack of `atan2`, while its length stayed
-  parametric — change a dimension and the two disagree.)
+  silently break a parametric model later: an angle frozen as a number
+  while the lengths it came from stay parametric disagrees with them as
+  soon as a dimension changes.
 - **`docs`** — anything in these instructions that was wrong, stale or
   missing.
 

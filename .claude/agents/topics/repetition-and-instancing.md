@@ -63,7 +63,7 @@ on every segment at once:
   it a list of distances for one sample each.
 - `math/geometry.PositionOnLine3DNode` (a 0 to 1 `Time` on each segment)
   and `math/geometry.TrsFromLines3DNode` (a transform per segment, at its
-  start, facing along it).
+  midpoint, facing along it).
 - `math.CumulativeNode[float64]`: running totals of any list, such as
   segment lengths into the distance where each segment starts.
 - `math/geometry.PathFramesNode`: a transform at every point, carried
