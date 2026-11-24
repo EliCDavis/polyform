@@ -63,8 +63,9 @@ type RenderCameraView struct {
 type RenderPreviewInput struct {
 	NodeId     string `json:"nodeId" jsonschema:"id of a gltf.ManifestNode (or any node with a 'Models' array input) to rasterize - or, with 'port' or when the node has no Models input, a node whose glTF Model, Mesh or SDF field output is rendered on its own with a default gray material, no scaffolding needed. A field is marched for the render over bounds found by sampling it (see 'march' in the result); the graph is untouched."`
 	Port       string `json:"port,omitempty" jsonschema:"output port of nodeId to render alone: a *gltf.PolyformModel, a modeling.Mesh, a sample.Vec3ToFloat SDF or an sdf.ColoredField. Omit for a manifest, or when the node has exactly one such output."`
-	OutputPath string `json:"outputPath" jsonschema:"filesystem path to write the rendered PNG to"`
-	Width      int    `json:"width,omitempty" jsonschema:"width in pixels of each view, defaults to 512. Every rendered pixel becomes context you carry for the rest of the build (roughly width*height/750 tokens per view, multiplied by the number of views), so leave this alone for routine checkpoints and raise it only to inspect a specific detail."`
+	OutputPath string `json:"outputPath" jsonschema:"filesystem path to write the rendered PNG to; relative to the active project folder when one is open"`
+	SkipImage  bool   `json:"skipImage,omitempty" jsonschema:"only write the PNG; the image is not returned in the result"`
+	Width     int    `json:"width,omitempty" jsonschema:"width in pixels of each view, defaults to 512. Every rendered pixel becomes context you carry for the rest of the build (roughly width*height/750 tokens per view, multiplied by the number of views), so leave this alone for routine checkpoints and raise it only to inspect a specific detail."`
 	Height     int    `json:"height,omitempty" jsonschema:"height in pixels of each view, defaults to 384"`
 	Scope      string `json:"scope,omitempty" jsonschema:"the root graph if omitted, or a subgraph id in which nodeId lives. On its own that is the subgraph DEFINITION, whose boundary inputs read as zero - pass instanceId to render a real instance. Never changes how 'exclude' and friends are looked up."`
 	InstanceId string `json:"instanceId,omitempty" jsonschema:"id of a subgraph instance node in the root graph, or a path of instance ids (outer/inner) to one nested inside another part: nodeId is then a node inside that instance's own copy, with its wired inputs applied. The way to render one part of a scene in isolation."`
@@ -79,6 +80,7 @@ type RenderPreviewInput struct {
 	Light        *RenderLight       `json:"light,omitempty" jsonschema:"where the key light sits relative to the camera, and how much fill. Omit for a three-quarter key that shows form. Raise 'azimuth' toward 0 to flatten shading, or swing it wide (60-80) with low 'ambient' to rake across shallow relief a front light cannot show."`
 
 	ShowBackFaces bool `json:"showBackFaces,omitempty" jsonschema:"draw back faces solid magenta instead of culling them. A surface wound inside out is culled by viewers, so it looks missing or see-through; here it turns magenta, as does an open surface seen from behind."`
+	ShowZFighting bool `json:"showZFighting,omitempty" jsonschema:"stripe magenta and black the pixels where two parts z-fight. zFighting in the result lists them on every render; this shows where."`
 	UVChecker     bool `json:"uvChecker,omitempty" jsonschema:"paint every part that has UVs with an 8x8 checker per UV tile instead of its colors: red grows with U, green with V. Stretched or sheared cells, a texture's size changing across a part, seams and pinched poles show at a glance. Normal maps still apply; parts without UVs are listed in warnings."`
 
 	Domain          *FieldProbeDomain `json:"domain,omitempty" jsonschema:"only when rendering an SDF field output: the box to march it in. Defaults to bounds found by sampling the field, which fails for an unbounded field (a ground plane)."`
@@ -116,6 +118,7 @@ type RenderPreviewOutput struct {
 	Columns       int    `json:"columns,omitempty" jsonschema:"grid columns, if views was used"`
 	Rows          int    `json:"rows,omitempty" jsonschema:"grid rows, if views was used"`
 
+	ZFighting []RenderZFight `json:"zFighting,omitempty" jsonschema:"per view, pairs of parts whose surfaces are too close for a 24-bit depth buffer to order (near span/1000, far span*100), so a viewer flickers between them: coplanar faces, a decal laid flush, a duplicate. Largest first."`
 	Cameras  []RenderCamera `json:"cameras" jsonschema:"one per view (one for the default angle): the exact camera used, so the next call can reproduce or adjust it with eye/lookAt/up/fov or target/fitRadius"`
 	Warnings []string       `json:"warnings,omitempty" jsonschema:"views that drew nothing but background, cameras moved to clear geometry - read these before trusting the image"`
 	Rendered string         `json:"rendered,omitempty" jsonschema:"set when a single output was rendered in isolation rather than a manifest: which port, and how"`
@@ -226,6 +229,7 @@ func tintedVertexColor(c vector3.Float64, tint fauxgl.Color) fauxgl.Color {
 // Context, so splitting a scene into several of these (one per part)
 // still occludes correctly against each other, same as one combined draw.
 type drawGroup struct {
+	Path    string
 	Mesh    *fauxgl.Mesh
 	Texture fauxgl.Texture
 	Finish  finish
@@ -299,16 +303,20 @@ var renderBackground = fauxgl.Color{R: 0.85, G: 0.87, B: 0.9, A: 1}
 // texture (or its absence) can be swapped in on the shared shader between
 // draws while depth-testing still occludes correctly across every part, the
 // same as if it had all been one combined mesh.
-func renderMeshView(groups []drawGroup, width, height int, pose cameraPose, light RenderLight, backFaces bool) image.Image {
-	dir := pose.direction()
+func viewMatrix(pose cameraPose, width, height int, near, far float64) fauxgl.Matrix {
 	view := fauxgl.LookAt(pose.eye, pose.target, pose.up)
-	proj := fauxgl.Perspective(pose.fov, float64(width)/float64(height), pose.near(), pose.far())
+	proj := fauxgl.Perspective(pose.fov, float64(width)/float64(height), near, far)
 	// fauxgl accumulates its edge functions across each row, so an edge
 	// running exactly through pixel centers is dropped by both triangles
 	// that share it - a dotted crack across any centered quad. A fraction
 	// of a pixel no axis-aligned geometry can land on keeps edges off them.
 	offGrid := fauxgl.Translate(fauxgl.V(0.3137*2/float64(width), 0.2718*2/float64(height), 0))
-	matrix := offGrid.Mul(proj).Mul(view)
+	return offGrid.Mul(proj).Mul(view)
+}
+
+func renderMeshView(groups []drawGroup, width, height int, pose cameraPose, light RenderLight, backFaces bool) *image.NRGBA {
+	dir := pose.direction()
+	matrix := viewMatrix(pose, width, height, pose.near(), pose.far())
 
 	phong := fauxgl.NewPhongShader(matrix, lightDirection(dir, pose.up, light), pose.eye)
 	ambient := light.ambient()
@@ -340,7 +348,7 @@ func renderMeshView(groups []drawGroup, width, height int, pose cameraPose, ligh
 			dc.DrawMesh(g.Mesh)
 		}
 	}
-	return dc.Image()
+	return dc.ColorBuffer
 }
 
 // previewShader is fauxgl's Phong shader, tone mapped, with a material's
@@ -553,6 +561,7 @@ func (s *Server) renderPreview(ctx context.Context, req *mcpsdk.CallToolRequest,
 	var out RenderPreviewOutput
 	var err error
 	s.atomic(&err, func() (e error) {
+		in.OutputPath = s.projectPath(in.OutputPath)
 		inst, contextWarning, e := s.resolveFieldGraph(in.Scope, in.InstanceId)
 		if e != nil {
 			return e
@@ -564,8 +573,9 @@ func (s *Server) renderPreview(ctx context.Context, req *mcpsdk.CallToolRequest,
 			return e
 		}
 		defer func() { e = errors.Join(e, restore()) }()
+		var viewErrors []NodeError
 		defer func() {
-			out.NodeErrors = collectNodeErrors(inst)
+			out.NodeErrors = mergeNodeErrors(collectNodeErrors(inst), viewErrors)
 			e = withNodeErrors(e, out.NodeErrors)
 		}()
 
@@ -669,6 +679,9 @@ func (s *Server) renderPreview(ctx context.Context, req *mcpsdk.CallToolRequest,
 						return e
 					}
 					viewScene, e = s.collectScene(inst, in, req)
+					if len(overrides) > 0 {
+						viewErrors = append(viewErrors, inView(collectNodeErrors(inst), label)...)
+					}
 					return errors.Join(e, viewRestore())
 				}); e != nil {
 					return fmt.Errorf("%s: %w", label, e)
@@ -740,7 +753,19 @@ func (s *Server) renderPreview(ctx context.Context, req *mcpsdk.CallToolRequest,
 				viewLight = *v.Light
 			}
 			if e := timed(&rasterTime, func() error {
-				images[i] = renderMeshView(viewScene.groups, width, height, pose, viewLight, in.ShowBackFaces)
+				img := renderMeshView(viewScene.groups, width, height, pose, viewLight, in.ShowBackFaces)
+				mask, fights := zFighting(viewScene.groups, width, height, pose, sceneSpan(viewScene.triangles))
+				if len(fights) > 0 {
+					for j := range fights {
+						fights[j].View = label
+					}
+					out.ZFighting = append(out.ZFighting, fights...)
+					out.Warnings = append(out.Warnings, zFightWarning(label, fights))
+					if in.ShowZFighting {
+						paintZFighting(img, mask)
+					}
+				}
+				images[i] = img
 				return nil
 			}); e != nil {
 				return e
@@ -792,7 +817,24 @@ func (s *Server) renderPreview(ctx context.Context, req *mcpsdk.CallToolRequest,
 			return writePNGWithDirs(in.OutputPath, composite)
 		})
 	})
-	return nil, out, err
+	if paths := finiteJSON(&out); len(paths) > 0 {
+		out.Warnings = append(out.Warnings, nonFiniteWarning(paths))
+	}
+	if err != nil || in.SkipImage {
+		return nil, out, err
+	}
+	png, err := os.ReadFile(in.OutputPath)
+	if err != nil {
+		return nil, out, err
+	}
+	text, err := json.Marshal(out)
+	if err != nil {
+		return nil, out, err
+	}
+	return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{
+		&mcpsdk.TextContent{Text: string(text)},
+		&mcpsdk.ImageContent{Data: png, MIMEType: "image/png"},
+	}}, out, nil
 }
 
 // An unusable normal stays zero rather than borrowing the face's, so the

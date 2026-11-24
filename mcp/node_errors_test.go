@@ -1,6 +1,8 @@
 package mcp_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	polyformmcp "github.com/EliCDavis/polyform/mcp"
@@ -44,6 +46,35 @@ func TestInspectionToolsReportAFailedNodeInsideASubgraph(t *testing.T) {
 	var value polyformmcp.EvaluateNodeOutput
 	callTool(t, session, "evaluate_node", map[string]any{"nodeId": placed.NodeId, "port": "Mesh"}, &value)
 	assert.Equal(t, mesh.NodeErrors, value.NodeErrors)
+}
+
+func TestRenderPreviewReportsErrorsFromAViewsOwnVariables(t *testing.T) {
+	session, _ := testSessionWithInstance(t)
+	path := filepath.Join(t.TempDir(), "sign.pf")
+	require.NoError(t, os.WriteFile(path, []byte(`
+height := Variable(Name: "Height", Value: 1.0)
+graph Sign(Height float64) (Out gltf.PolyformModel) {
+	Out = gltf.Model(Mesh: extrude.Text(Text: "A", Height: Height, Depth: 0.1).Z)
+}
+manifest := gltf.Manifest(Models: [Sign(Height: height), gltf.Model(Mesh: primitives.Cube())])
+out := Producer(Name: "sign", Manifest: manifest)
+`), 0o644))
+	callTool(t, session, "build_source", map[string]any{"path": path}, nil)
+
+	var render polyformmcp.RenderPreviewOutput
+	callTool(t, session, "render_preview", map[string]any{
+		"nodeId":     "manifest",
+		"outputPath": filepath.Join(t.TempDir(), "sign.png"),
+		"views": []any{
+			map[string]any{"name": "normal"},
+			map[string]any{"name": "flat", "variables": map[string]any{"Height": "0"}},
+			map[string]any{"name": "after"},
+		},
+	}, &render)
+
+	require.Len(t, render.NodeErrors, 1, "%+v", render.NodeErrors)
+	assert.Contains(t, render.NodeErrors[0].Error, "height must be positive")
+	assert.Contains(t, render.NodeErrors[0].View, "flat")
 }
 
 func TestInspectionToolsReportNothingForAHealthyGraph(t *testing.T) {

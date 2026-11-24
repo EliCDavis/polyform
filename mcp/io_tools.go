@@ -332,7 +332,7 @@ func (s *Server) renderMermaid(ctx context.Context, req *mcpsdk.CallToolRequest,
 }
 
 type SaveGraphInput struct {
-	Path string `json:"path" jsonschema:"filesystem path to write the graph JSON to; the result is directly loadable in polyform edit/generate"`
+	Path string `json:"path" jsonschema:"filesystem path to write the graph JSON to, relative to the active project folder when one is open; the result is directly loadable in polyform edit/generate"`
 }
 
 type SaveGraphOutput struct {
@@ -343,12 +343,13 @@ func (s *Server) saveGraph(ctx context.Context, req *mcpsdk.CallToolRequest, in 
 	var out SaveGraphOutput
 	var err error
 	s.atomic(&err, func() error {
+		path := s.projectPath(in.Path)
 		s.layoutAllScopes()
 		data, e := s.graph.EncodeToAppSchema()
 		if e != nil {
 			return e
 		}
-		if e := os.WriteFile(in.Path, data, 0o644); e != nil {
+		if e := os.WriteFile(path, data, 0o644); e != nil {
 			return e
 		}
 
@@ -360,14 +361,14 @@ func (s *Server) saveGraph(ctx context.Context, req *mcpsdk.CallToolRequest, in 
 			s.suppressNextAutosave = true
 		}
 
-		out.Path = in.Path
+		out.Path = path
 		return nil
 	})
 	return nil, out, err
 }
 
 type LoadGraphInput struct {
-	Path string `json:"path" jsonschema:"filesystem path to an existing graph JSON file to load; replaces the current in-memory graph"`
+	Path string `json:"path" jsonschema:"filesystem path to an existing graph JSON file to load, relative to the active project folder when one is open; replaces the current in-memory graph"`
 }
 
 type LoadGraphOutput struct {
@@ -378,7 +379,7 @@ func (s *Server) loadGraph(ctx context.Context, req *mcpsdk.CallToolRequest, in 
 	var out LoadGraphOutput
 	var err error
 	s.atomic(&err, func() error {
-		data, e := os.ReadFile(in.Path)
+		data, e := os.ReadFile(s.projectPath(in.Path))
 		if e != nil {
 			return e
 		}
@@ -415,7 +416,7 @@ func (s *Server) setProducer(ctx context.Context, req *mcpsdk.CallToolRequest, i
 }
 
 type GenerateInput struct {
-	OutputDir string `json:"outputDir,omitempty" jsonschema:"folder to write every producer's output artifacts into, one subfolder per producer. Omit while a project is active to write to <project>/dist."`
+	OutputDir string `json:"outputDir,omitempty" jsonschema:"folder to write every producer's output artifacts into, one subfolder per producer; relative to the project while one is active. Omit while a project is active to write to <project>/dist."`
 }
 
 type GenerateOutput struct {
@@ -429,7 +430,7 @@ func (s *Server) generate(ctx context.Context, req *mcpsdk.CallToolRequest, in G
 	var out GenerateOutput
 	var err error
 	s.atomic(&err, func() error {
-		dir := in.OutputDir
+		dir := s.projectPath(in.OutputDir)
 		if dir == "" {
 			if s.projectDir == "" {
 				return fmt.Errorf("pass 'outputDir', or start_project first so it can default to <project>/dist")

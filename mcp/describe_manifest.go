@@ -253,6 +253,9 @@ func (s *Server) describeManifest(ctx context.Context, req *mcpsdk.CallToolReque
 			return e
 		}
 		out.round()
+		if paths := finiteJSON(&out); len(paths) > 0 {
+			out.Warnings = append(out.Warnings, nonFiniteWarning(paths))
+		}
 		return nil
 	})
 	return nil, out, err
@@ -380,9 +383,12 @@ func (c *byteCount) Write(p []byte) (int, error) {
 // The writer encodes the scene once; the byte count and the structure both
 // come from that one pass, so what is described is what generate writes.
 func describeGltfArtifact(artifact *gltf.Artifact, counted io.Writer, out *DescribeManifestOutput) error {
+	scene, warnings := finiteScene(artifact.Scene)
+	out.Warnings = append(out.Warnings, warnings...)
+
 	writer := gltf.NewWriter()
 	writer.Options = artifact.Options
-	if err := writer.AddScene(artifact.Scene); err != nil {
+	if err := writer.AddScene(scene); err != nil {
 		return err
 	}
 	if err := writer.WriteGLB(counted, artifact.Options); err != nil {
@@ -399,13 +405,13 @@ func describeGltfArtifact(artifact *gltf.Artifact, counted io.Writer, out *Descr
 		volumeUses:      map[int][]volumeUse{},
 	}
 	walk.materials()
-	for _, model := range artifact.Scene.Models {
+	for _, model := range scene.Models {
 		if model != nil {
 			walk.model(model, "", trs.Identity())
 		}
 	}
 	walk.volumeWarnings()
-	walk.animations(artifact.Scene.Animations)
+	walk.animations(scene.Animations)
 	out.ExtensionsUsed = mergeSorted(out.ExtensionsUsed, walk.doc.ExtensionsUsed)
 	out.ExtensionsRequired = mergeSorted(out.ExtensionsRequired, walk.doc.ExtensionsRequired)
 	return nil

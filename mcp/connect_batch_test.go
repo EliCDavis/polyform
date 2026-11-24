@@ -13,7 +13,7 @@ import (
 
 const (
 	vector2NewNodeType  = "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/math/vector2.NewNode[float64]]"
-	gltfTextureNodeType = "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/formats/gltf.TextureNode]"
+	noiseTextureNodeType = "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/drawing/texturing.NoiseNode]"
 )
 
 func TestConnectNodesBatchKeepsItsEdgesWhenAnotherNoLongerFits(t *testing.T) {
@@ -21,7 +21,7 @@ func TestConnectNodesBatchKeepsItsEdgesWhenAnotherNoLongerFits(t *testing.T) {
 	var made polyformmcp.CreateNodesOutput
 	callTool(t, session, "create_nodes", map[string]any{"nodes": []any{
 		map[string]any{"alias": "size", "type": vector2NewNodeType, "inputs": map[string]any{"X": map[string]any{"value": "1"}, "Y": map[string]any{"value": "1"}}},
-		map[string]any{"alias": "texture", "type": gltfTextureNodeType, "inputs": map[string]any{"Offset": map[string]any{"nodeId": "size", "port": "Out"}}},
+		map[string]any{"alias": "texture", "type": noiseTextureNodeType, "inputs": map[string]any{"Scale": map[string]any{"nodeId": "size", "port": "Out"}}},
 		map[string]any{"alias": "widths", "type": floatArrayParamType, "value": "[1,2]"},
 		map[string]any{"alias": "three", "type": floatParamType, "value": "3"},
 		map[string]any{"alias": "product", "type": multiplyNodeType},

@@ -510,6 +510,7 @@ func compareOutline(root *graph.Instance, o Outline, resolver primitiveResolver)
 
 	sch := root.Schema()
 	types := resolver.byKey
+	builtFromSource := root.Metadata(sourceMetadataKey) != nil
 	planned := map[string]string{}
 	matched := 0
 	for name := range o.Parts {
@@ -607,7 +608,7 @@ func compareOutline(root *graph.Instance, o Outline, resolver primitiveResolver)
 			}
 		}
 
-		if structural := structuralNodeCount(scope); id != "" && len(part.Children) > 0 && structural > 60 {
+		if structural := structuralNodeCount(scope); !builtFromSource && id != "" && len(part.Children) > 0 && structural > 60 {
 			add("oversized-leaf", name, "", "%q holds %d nodes that do work (of %d in total); a part that big is hiding parts that should be their own subgraphs", name, structural, len(scope.Nodes))
 		}
 	}
@@ -1287,7 +1288,7 @@ func (s *Server) registerOutlineTools() {
 
 	mcpsdk.AddTool(s.sdk, &mcpsdk.Tool{
 		Name:        "check_outline",
-		Description: "Diff the graph against the stored outline: parts with no subgraph (the root graph may be the subject's own assembly), subgraphs that build geometry but are not in the plan, declared inputs with no boundary port, children the parent never instantiates (built inline?), counts that don't match with nothing to explain them (a mirror or repeat node, GPU instances, an array-lifted primitive, or one primitive placed by several transforms, anywhere in the part's subtree, all count), oversized parts, a march whose resolution is set by one thin feature it pays for over a whole body, geometry sitting in the root graph (named), a MarchNode whose Resolution is too coarse in its own space for the thinnest feature it covers, and a SmoothUnion Radius or normal-weld Distance wider than the thinnest feature its own operands implement. Findings the outline's accepted list covers come back under accepted with their reasons, not as open items. Run it before save_graph and put its findings in the report.",
+		Description: "Diff the graph against the stored outline: parts with no subgraph (the root graph may be the subject's own assembly), subgraphs that build geometry but are not in the plan, declared inputs with no boundary port, children the parent never instantiates (built inline?), counts that don't match with nothing to explain them (a mirror or repeat node, GPU instances, an array-lifted primitive, or one primitive placed by several transforms, anywhere in the part's subtree, all count), oversized parts (not checked on a graph from build_source), a march whose resolution is set by one thin feature it pays for over a whole body, geometry sitting in the root graph (named), a MarchNode whose Resolution is too coarse in its own space for the thinnest feature it covers, and a SmoothUnion Radius or normal-weld Distance wider than the thinnest feature its own operands implement. Findings the outline's accepted list covers come back under accepted with their reasons, not as open items. Run it before save_graph and put its findings in the report.",
 	}, s.checkOutline)
 
 	mcpsdk.AddTool(s.sdk, &mcpsdk.Tool{

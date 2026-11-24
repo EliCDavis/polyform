@@ -81,23 +81,23 @@ func (s *Server) evaluateNode(ctx context.Context, req *mcpsdk.CallToolRequest, 
 		}
 		out.Port = portName
 
-		method := reflect.ValueOf(port).MethodByName("Value")
-		if !method.IsValid() || method.Type().NumIn() != 0 || method.Type().NumOut() != 1 {
-			return fmt.Errorf("port %q does not expose a value", portName)
-		}
 		var value any
+		var exposed bool
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
 					e = fmt.Errorf("evaluating %s.%s panicked: %w", in.NodeId, portName, history.Recovered(r))
 				}
 			}()
-			value = method.Call(nil)[0].Interface()
+			value, exposed = nodes.DynamicAnyValue(nil, port)
 		}()
 		if e != nil {
 			return e
 		}
-		out.Type = method.Type().Out(0).String()
+		if _, bare := port.(interface{ AnyValue() any }); !exposed && !bare {
+			return fmt.Errorf("port %q does not expose a value", portName)
+		}
+		out.Type = valueTypeName(port, value)
 
 		maxItems := in.MaxItems
 		if maxItems <= 0 {
@@ -120,6 +120,20 @@ func enumName(port nodes.OutputPort, value any) (string, bool) {
 		return def.NameOf(value)
 	}
 	return "", false
+}
+
+func valueTypeName(port nodes.OutputPort, value any) string {
+	method := reflect.ValueOf(port).MethodByName("Value")
+	if method.IsValid() && method.Type().NumIn() == 0 && method.Type().NumOut() == 1 {
+		return method.Type().Out(0).String()
+	}
+	if value != nil {
+		return reflect.TypeOf(value).String()
+	}
+	if typed, ok := port.(nodes.Typed); ok {
+		return typed.Type()
+	}
+	return ""
 }
 
 func describeValue(out *EvaluateNodeOutput, value any, maxItems int) {

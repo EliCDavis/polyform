@@ -17,6 +17,34 @@ type NodeError struct {
 	Port  string `json:"port"`
 	Error string `json:"error"`
 	Count int    `json:"count,omitempty" jsonschema:"how many nodes hit this same error, when more than one (every instance of a subgraph reports its own)"`
+	View  string `json:"view,omitempty" jsonschema:"the view whose variables or profile produced this error; empty when the call's own settings did"`
+}
+
+func inView(found []NodeError, view string) []NodeError {
+	for i := range found {
+		found[i].View = view
+	}
+	return found
+}
+
+func mergeNodeErrors(base, views []NodeError) []NodeError {
+	type key struct{ path, port, err string }
+	seen := map[key]bool{}
+	merged := make([]NodeError, 0, len(base)+len(views))
+	for _, list := range [][]NodeError{base, views} {
+		for _, f := range list {
+			k := key{f.Path, f.Port, f.Error}
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			merged = append(merged, f)
+		}
+	}
+	if len(merged) > maxReportedNodeErrors {
+		merged = merged[:maxReportedNodeErrors]
+	}
+	return merged
 }
 
 // A tool that fails returns only its error, so the node errors that likely
@@ -30,6 +58,9 @@ func withNodeErrors(err error, found []NodeError) error {
 		line := fmt.Sprintf("%s (%s).%s: %s", f.Path, f.Type, f.Port, f.Error)
 		if f.Count > 1 {
 			line += fmt.Sprintf(" [x%d]", f.Count)
+		}
+		if f.View != "" {
+			line += " in " + f.View
 		}
 		lines = append(lines, line)
 	}

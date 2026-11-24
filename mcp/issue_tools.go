@@ -109,6 +109,8 @@ type ReportIssueInput struct {
 	Title       string `json:"title" jsonschema:"one line naming the problem, not the build: 'no atan2 node', not 'part B tilt angle'"`
 	Detail      string `json:"detail" jsonschema:"what you tried and what happened, with the real values, type keys and search queries, so a maintainer can act without asking"`
 	Workaround  string `json:"workaround" jsonschema:"exactly what you did instead. 'none' only when blocked"`
+	Searched    string `json:"searched,omitempty" jsonschema:"required for missing: the search query, by what the node would do, that found nothing"`
+	Checked     bool   `json:"checked,omitempty" jsonschema:"for missing: the search found nodes, you read them, and none does it"`
 	SameAs      int64  `json:"sameAs,omitempty" jsonschema:"id this tool returned for an issue you reported earlier in this build, when you hit the same problem again"`
 	ObservedVia string `json:"observedVia" jsonschema:"the tool call that showed you the problem: render_preview when you saw it in an image, describe_manifest, describe_mesh or evaluate_node when you read a value, connect_nodes or create_nodes when a call refused, search_node_types when nothing was found. The arguments of your latest call to that tool are stored with the issue"`
 }
@@ -144,6 +146,15 @@ func (s *Server) reportIssue(ctx context.Context, req *mcpsdk.CallToolRequest, i
 		if value == "" {
 			return nil, out, fmt.Errorf("%s is required", field)
 		}
+	}
+	if in.Searched = strings.TrimSpace(in.Searched); in.Kind == "missing" {
+		if in.Searched == "" {
+			return nil, out, fmt.Errorf("a missing report needs 'searched': search for the node by what it does with source_signatures(query) or search_node_types first, and quote the query that came back empty")
+		}
+		if found := s.sourceSearch(in.Searched, 5); len(found) > 0 && !in.Checked {
+			return nil, out, fmt.Errorf("searching %q finds:\n\t%s\nread those signatures first; if none of them does it, report again with checked: true", in.Searched, strings.Join(found, "\n\t"))
+		}
+		in.Detail += "\n\nSearched: " + in.Searched
 	}
 
 	s.mu.Lock()

@@ -9,7 +9,7 @@ import (
 )
 
 type ImportSubgraphsInput struct {
-	Path  string `json:"path" jsonschema:"saved graph JSON file whose subgraph definitions to import"`
+	Path  string `json:"path" jsonschema:"saved graph JSON file whose subgraph definitions to import; relative to the active project folder when one is open"`
 	Group string `json:"group,omitempty" jsonschema:"group the imported subgraphs are listed under; defaults to the saved graph's name"`
 }
 
@@ -37,7 +37,7 @@ func (s *Server) importSubgraphs(ctx context.Context, req *mcpsdk.CallToolReques
 	var out ImportSubgraphsOutput
 	var err error
 	s.atomic(&err, func() error {
-		data, e := os.ReadFile(in.Path)
+		data, e := os.ReadFile(s.projectPath(in.Path))
 		if e != nil {
 			return e
 		}

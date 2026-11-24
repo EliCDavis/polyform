@@ -18,7 +18,7 @@ func sphereRadius(t *testing.T, node nodes.Node) float64 {
 	sphere, ok := node.(*nodes.Struct[primitives.UvSphereNode])
 	require.True(t, ok, "expected a UvSphereNode")
 	require.NotNil(t, sphere.Data.Radius, "Radius port is unwired")
-	return sphere.Data.Radius.Value()
+	return sphere.Data.Radius.(nodes.Output[float64]).Value()
 }
 
 // TestSetParameterByPort is the whole point of port addressing: create_node

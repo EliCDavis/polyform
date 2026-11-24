@@ -13,7 +13,11 @@ import (
 
 func cubeExportWithWidthVariable(t *testing.T) sessionT {
 	t.Helper()
-	session := testSession(t)
+	return addCubeExportWithWidthVariable(t, testSession(t))
+}
+
+func addCubeExportWithWidthVariable(t *testing.T, session sessionT) sessionT {
+	t.Helper()
 	callTool(t, session, "create_variables", map[string]any{
 		"variables": []map[string]any{
 			{"path": "Width", "type": "float64", "value": "1"},
@@ -52,6 +56,23 @@ func TestRunVariantSweepRestoresTheVariablesItChanged(t *testing.T) {
 	callTool(t, session, "run_variant_sweep", map[string]any{"name": "Widths", "outputDir": t.TempDir(), "keepLast": true}, &run)
 	assert.False(t, run.Restored)
 	assert.EqualValues(t, 3, variableValue(t, session, "Width"))
+}
+
+func TestRunVariantSweepWritesARelativeOutputDirInsideTheProject(t *testing.T) {
+	session := testSession(t)
+	project := t.TempDir()
+	callTool(t, session, "start_project", map[string]any{"path": project, "outsideRoot": true}, &polyformmcp.StartProjectOutput{})
+	addCubeExportWithWidthVariable(t, session)
+	callTool(t, session, "create_variant_set", map[string]any{
+		"name":       "Widths",
+		"dimensions": []map[string]any{{"path": "Width", "type": "discrete", "data": `{"values":[2,3]}`}},
+	}, &polyformmcp.CreateVariantSetOutput{})
+
+	var run polyformmcp.RunVariantSweepOutput
+	callTool(t, session, "run_variant_sweep", map[string]any{"name": "Widths", "outputDir": "sweep"}, &run)
+	assert.Equal(t, filepath.Join(project, "sweep", "variants.json"), run.Manifest)
+	assert.Equal(t, filepath.Join(project, "sweep", "variant-0000"), run.Folders[0])
+	assert.FileExists(t, run.Manifest)
 }
 
 func TestRunVariantSweepReportsEachVariantAndWritesVariantsJson(t *testing.T) {

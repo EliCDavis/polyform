@@ -45,6 +45,27 @@ func TestEvaluateNodeReturnsAComputedVector(t *testing.T) {
 	assert.InDelta(t, 3, v.Z, 1e-9)
 }
 
+func TestEvaluateNodeReadsALineTakenOutOfAnArray(t *testing.T) {
+	session := testSession(t)
+	var created polyformmcp.CreateNodesOutput
+	callTool(t, session, "create_nodes", map[string]any{"nodes": []any{
+		map[string]any{"alias": "lines", "type": "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/math/geometry.LinesFromPoints3DNode]", "inputs": map[string]any{
+			"Points": map[string]any{"value": `[{"x":0,"y":0,"z":0},{"x":2,"y":0,"z":0}]`},
+		}},
+		map[string]any{"alias": "first", "type": "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/nodes/arrays.IndexNode]", "inputs": map[string]any{
+			"Array": map[string]any{"nodeId": "lines", "port": "Lines"},
+		}},
+	}}, &created)
+	require.Empty(t, created.Errors)
+
+	var out polyformmcp.EvaluateNodeOutput
+	callTool(t, session, "evaluate_node", map[string]any{"nodeId": created.Nodes["first"]}, &out)
+	assert.Equal(t, "geometry.Line3D", out.Type)
+	var line struct{ Start, End struct{ X, Y, Z float64 } }
+	require.NoError(t, json.Unmarshal(remarshal(t, out.Value), &line))
+	assert.InDelta(t, 2, line.End.X, 1e-9)
+}
+
 func TestEvaluateNodeTruncatesArraysButReportsLength(t *testing.T) {
 	session := testSession(t)
 	var created polyformmcp.CreateNodeOutput

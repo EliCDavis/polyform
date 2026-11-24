@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/EliCDavis/polyform/generator/graph"
+	"github.com/EliCDavis/polyform/generator/subgraph"
 	polyformmcp "github.com/EliCDavis/polyform/mcp"
 	"github.com/EliCDavis/polyform/nodes"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -586,4 +587,34 @@ func TestConvertToSubgraphKeepsArrayElementsWhenTheLiteralStaysOutside(t *testin
 	live := inst.Node(converted.NodeId).(*graph.SubgraphInstanceNode).LiveGraph()
 	assert.InDelta(t, 0.04, evalFloat64Output(t, live, created.Nodes["radius"], "Float"), 1e-9)
 	assert.InDelta(t, -0.08, evalFloat64Output(t, live, created.Nodes["depth"], "Float"), 1e-9)
+}
+
+func TestBoundaryPortDescriptionsShowOnTheSubgraphType(t *testing.T) {
+	session := testSession(t)
+	var created polyformmcp.CreateSubgraphOutput
+	callTool(t, session, "create_subgraph", map[string]any{
+		"id":   "described",
+		"name": "Described",
+		"inputs": []map[string]any{
+			{"name": "Base", "type": "float64", "description": "Starting value"},
+			{"name": "Scale", "type": "float64"},
+		},
+		"outputs": []map[string]any{
+			{"name": "Result", "type": "float64", "description": "Scaled value"},
+		},
+	}, &created)
+
+	callTool(t, session, "rename_boundary_port", map[string]any{
+		"subgraphId": "described", "renames": []map[string]any{{"port": "Scale", "description": "Multiplier"}},
+	}, &polyformmcp.RenameBoundaryPortOutput{})
+
+	var types polyformmcp.GetNodeTypesOutput
+	callTool(t, session, "get_node_types", map[string]any{"types": []string{subgraph.RuntimeTypePath("described")}}, &types)
+	require.Len(t, types.Results, 1, "not found: %v", types.NotFound)
+
+	descriptions := map[string]string{}
+	for _, port := range append(types.Results[0].Inputs, types.Results[0].Outputs...) {
+		descriptions[port.Name] = port.Description
+	}
+	assert.Equal(t, map[string]string{"Base": "Starting value", "Scale": "Multiplier", "Result": "Scaled value"}, descriptions)
 }

@@ -584,6 +584,7 @@ func buildScene(models []*gltf.PolyformModel, exclude, only modelRefs, nodeID st
 
 	var scene renderScene
 	warned := map[string]bool{}
+	warnedNonFinite := map[string]bool{}
 	var noUVs []string
 	for _, part := range parts {
 		if exclude.matches(part.Lineage) || (!only.empty() && !only.matches(part.Lineage)) {
@@ -600,7 +601,14 @@ func buildScene(models []*gltf.PolyformModel, exclude, only modelRefs, nodeID st
 				noUVs = append(noUVs, path)
 			}
 		}
-		triangles, tangents := partTriangles(part)
+		triangles, tangents, dropped := partTriangles(part)
+		if dropped > 0 {
+			path := lineagePath(part.Lineage)
+			if !warnedNonFinite[path] {
+				warnedNonFinite[path] = true
+				scene.warnings = append(scene.warnings, fmt.Sprintf("%s: %d of %d triangles have NaN or infinite positions (from its mesh, transform or GPU instances) and were left out", path, dropped, part.Mesh.PrimitiveCount()))
+			}
+		}
 		if len(triangles) == 0 {
 			continue
 		}
@@ -613,7 +621,7 @@ func buildScene(models []*gltf.PolyformModel, exclude, only modelRefs, nodeID st
 		}
 		scene.triangles = append(scene.triangles, triangles...)
 		scene.parts = append(scene.parts, scenePart{triangles: triangles, lineage: part.Lineage})
-		group := drawGroup{Mesh: fauxgl.NewTriangleMesh(triangles), Finish: part.Finish}
+		group := drawGroup{Path: lineagePath(part.Lineage), Mesh: fauxgl.NewTriangleMesh(triangles), Finish: part.Finish}
 		if part.Mesh.HasFloat2Attribute(modeling.TexCoordAttribute) {
 			group.Texture = part.Texture
 			group.Surface = part.Surface
@@ -628,6 +636,9 @@ func buildScene(models []*gltf.PolyformModel, exclude, only modelRefs, nodeID st
 		scene.warnings = append(scene.warnings, fmt.Sprintf("uvChecker: no UVs, drawn without the checker: %s", strings.Join(noUVs, ", ")))
 	}
 	if len(scene.triangles) == 0 {
+		if len(warnedNonFinite) > 0 {
+			return scene, fmt.Errorf("nothing renderable is left feeding node %q: %s", nodeID, strings.Join(scene.warnings, "; "))
+		}
 		if !only.empty() || excluded > 0 {
 			return scene, fmt.Errorf("nothing is left to render feeding node %q once exclude (%d) and only are applied", nodeID, excluded)
 		}
@@ -640,7 +651,7 @@ func buildScene(models []*gltf.PolyformModel, exclude, only modelRefs, nodeID st
 // baseColorFactor rather than letting either win, and the texture by both,
 // so a vertex-painted or textured part is combined the way a viewer draws
 // it; a part with neither takes the material's flat color.
-func partTriangles(part renderablePart) ([]*fauxgl.Triangle, []tangentFrame) {
+func partTriangles(part renderablePart) ([]*fauxgl.Triangle, []tangentFrame, int) {
 	vertexColored := !part.Checker && part.Mesh.HasFloat3Attribute(modeling.ColorAttribute)
 	hasUVs := part.Mesh.HasFloat2Attribute(modeling.TexCoordAttribute)
 	textured := part.Texture != nil && hasUVs
@@ -657,12 +668,17 @@ func partTriangles(part renderablePart) ([]*fauxgl.Triangle, []tangentFrame) {
 		tangents = make([]tangentFrame, 0, part.Mesh.PrimitiveCount())
 	}
 
+	dropped := 0
 	triangles := make([]*fauxgl.Triangle, 0, part.Mesh.PrimitiveCount())
 	for i := 0; i < part.Mesh.PrimitiveCount(); i++ {
 		tri := part.Mesh.Tri(i)
 		p1 := tri.P1Vec3Attr(modeling.PositionAttribute)
 		p2 := tri.P2Vec3Attr(modeling.PositionAttribute)
 		p3 := tri.P3Vec3Attr(modeling.PositionAttribute)
+		if !vector3Finite(p1) || !vector3Finite(p2) || !vector3Finite(p3) {
+			dropped++
+			continue
+		}
 		t := fauxgl.NewTriangleForPoints(
 			fauxgl.V(p1.X(), p1.Y(), p1.Z()),
 			fauxgl.V(p2.X(), p2.Y(), p2.Z()),
@@ -705,5 +721,5 @@ func partTriangles(part renderablePart) ([]*fauxgl.Triangle, []tangentFrame) {
 		}
 		triangles = append(triangles, t)
 	}
-	return triangles, tangents
+	return triangles, tangents, dropped
 }

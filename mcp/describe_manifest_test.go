@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	polyformmcp "github.com/EliCDavis/polyform/mcp"
@@ -547,4 +548,62 @@ func TestAnInstancedGroupDrawsItsChildrenOnceAndSaysSo(t *testing.T) {
 
 	msg := callToolExpectingError(t, session, "describe_manifest", map[string]any{"nodeId": created.Nodes["manifest"]})
 	assert.Contains(t, msg, "has GPU instances but no mesh", "the export refuses it too")
+}
+
+func nanInstancedScene(t *testing.T) (*mcpsdk.ClientSession, string) {
+	t.Helper()
+	session := testSession(t)
+	var created polyformmcp.CreateNodesOutput
+	callTool(t, session, "create_nodes", map[string]any{"nodes": []any{
+		map[string]any{"alias": "lines", "type": "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/math/geometry.LinesFromPoints3DNode]", "inputs": map[string]any{
+			"Points": map[string]any{"value": `[{"x":1,"y":0,"z":0},{"x":1,"y":0,"z":0}]`},
+		}},
+		map[string]any{"alias": "place", "type": "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/math/geometry.TrsFromLines3DNode]", "inputs": map[string]any{
+			"Lines": map[string]any{"nodeId": "lines", "port": "Lines"},
+		}},
+		map[string]any{"alias": "ball", "type": sphereNodeType},
+		map[string]any{"alias": "balls", "type": gltfModelType, "inputs": map[string]any{
+			"Name":          map[string]any{"value": `"Balls"`},
+			"Mesh":          map[string]any{"nodeId": "ball", "port": "Out"},
+			"Gpu Instances": map[string]any{"nodeId": "place", "port": "TRS"},
+		}},
+		map[string]any{"alias": "plain", "type": gltfModelType, "inputs": map[string]any{
+			"Name": map[string]any{"value": `"Plain"`},
+			"Mesh": map[string]any{"nodeId": "ball", "port": "Out"},
+		}},
+		map[string]any{"alias": "manifest", "type": gltfManifestType, "inputs": map[string]any{
+			"Models": map[string]any{"elements": []any{
+				map[string]any{"nodeId": "balls", "port": "Out"},
+				map[string]any{"nodeId": "plain", "port": "Out"},
+			}},
+		}},
+	}}, &created)
+	require.Empty(t, created.Errors)
+	return session, created.Nodes["manifest"]
+}
+
+func TestDescribeManifestSurvivesANaNAndSaysWhereItIs(t *testing.T) {
+	session, manifest := nanInstancedScene(t)
+
+	var out polyformmcp.DescribeManifestOutput
+	callTool(t, session, "describe_manifest", map[string]any{"nodeId": manifest}, &out)
+	require.Len(t, out.Models, 2)
+	warnings := strings.Join(out.Warnings, "\n")
+	assert.Contains(t, warnings, "Balls: NaN or infinite values in 1 of 1 GPU instances")
+	assert.NotContains(t, warnings, "Plain")
+}
+
+func TestRenderPreviewSurvivesANaNAndSaysWhereItIs(t *testing.T) {
+	session, manifest := nanInstancedScene(t)
+
+	var out polyformmcp.RenderPreviewOutput
+	callTool(t, session, "render_preview", map[string]any{
+		"nodeId":     manifest,
+		"outputPath": filepath.Join(t.TempDir(), "nan.png"),
+		"width":      64,
+		"height":     48,
+	}, &out)
+	assert.Contains(t, strings.Join(out.Warnings, "\n"), "Balls: ")
+	assert.Contains(t, strings.Join(out.Warnings, "\n"), "NaN or infinite positions")
+	assert.Positive(t, out.TriangleCount)
 }

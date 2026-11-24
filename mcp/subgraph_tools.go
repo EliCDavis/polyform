@@ -20,9 +20,10 @@ import (
 
 // BoundaryInputSpec declares one input port on a subgraph's interface.
 type BoundaryInputSpec struct {
-	Name    string `json:"name" jsonschema:"the port name callers see on every instance, e.g. \"Radius\". Inside this call it also works as a nodeId in 'nodes' inputs: {\"nodeId\": \"Radius\", \"port\": \"Value\"}."`
-	Type    string `json:"type" jsonschema:"the port's data type key, e.g. float64, github.com/EliCDavis/vector/vector3.Vector[float64], github.com/EliCDavis/polyform/modeling.Mesh"`
-	Default string `json:"default,omitempty" jsonschema:"JSON literal the port reads on an instance that leaves it unwired, e.g. \"2.5\". Without one an unwired port reads the type's zero value"`
+	Name        string `json:"name" jsonschema:"the port name callers see on every instance, e.g. \"Radius\". Inside this call it also works as a nodeId in 'nodes' inputs: {\"nodeId\": \"Radius\", \"port\": \"Value\"}."`
+	Type        string `json:"type" jsonschema:"the port's data type key, e.g. float64, github.com/EliCDavis/vector/vector3.Vector[float64], github.com/EliCDavis/polyform/modeling.Mesh"`
+	Default     string `json:"default,omitempty" jsonschema:"JSON literal the port reads on an instance that leaves it unwired, e.g. \"2.5\". Without one an unwired port reads the type's zero value"`
+	Description string `json:"description,omitempty" jsonschema:"shown on the port of every instance"`
 }
 
 func setBoundaryDefault(child *graph.Graph, boundaryID, value string) error {
@@ -74,10 +75,11 @@ func feederDefault(sch schema.Graph, scope, connection string) (string, bool) {
 // BoundaryOutputSpec declares one output port on a subgraph's interface
 // and what feeds it.
 type BoundaryOutputSpec struct {
-	Name   string `json:"name" jsonschema:"the port name callers see on every instance, e.g. \"Mesh\" or \"Field\""`
-	Type   string `json:"type,omitempty" jsonschema:"the port's data type key. Omit it when nodeId is set and the port takes the exact type of the port feeding it - the safe choice for pointer-valued types like *github.com/EliCDavis/polyform/formats/gltf.PolyformModel, whose spelling is easy to get wrong."`
-	NodeId string `json:"nodeId,omitempty" jsonschema:"what feeds this output: an alias from 'nodes', an input port name, or an existing node id inside the subgraph. Omit to wire it later with connect_nodes."`
-	Port   string `json:"port,omitempty" jsonschema:"output port on nodeId; required when nodeId is set"`
+	Name        string `json:"name" jsonschema:"the port name callers see on every instance, e.g. \"Mesh\" or \"Field\""`
+	Type        string `json:"type,omitempty" jsonschema:"the port's data type key. Omit it when nodeId is set and the port takes the exact type of the port feeding it - the safe choice for pointer-valued types like *github.com/EliCDavis/polyform/formats/gltf.PolyformModel, whose spelling is easy to get wrong."`
+	NodeId      string `json:"nodeId,omitempty" jsonschema:"what feeds this output: an alias from 'nodes', an input port name, or an existing node id inside the subgraph. Omit to wire it later with connect_nodes."`
+	Port        string `json:"port,omitempty" jsonschema:"output port on nodeId; required when nodeId is set"`
+	Description string `json:"description,omitempty" jsonschema:"shown on the port of every instance"`
 }
 
 type CreateSubgraphInput struct {
@@ -120,7 +122,7 @@ func (s *Server) createSubgraph(ctx context.Context, req *mcpsdk.CallToolRequest
 		// on it yet, so the subgraph can be discarded cleanly.
 		out.Inputs = make(map[string]string, len(in.Inputs))
 		for _, port := range in.Inputs {
-			id, e := createBoundary(child, subgraph.InputNodeTypeKey, port.Name, port.Type, port.Default)
+			id, e := createBoundary(child, subgraph.InputNodeTypeKey, port.Name, port.Type, port.Default, port.Description)
 			if e != nil {
 				_, _ = s.graph.DeleteSubGraph(in.Id)
 				return fmt.Errorf("input %q: %w", port.Name, e)
@@ -136,7 +138,7 @@ func (s *Server) createSubgraph(ctx context.Context, req *mcpsdk.CallToolRequest
 				}
 				continue
 			}
-			id, e := createBoundary(child, subgraph.OutputNodeTypeKey, port.Name, port.Type, "")
+			id, e := createBoundary(child, subgraph.OutputNodeTypeKey, port.Name, port.Type, "", port.Description)
 			if e != nil {
 				_, _ = s.graph.DeleteSubGraph(in.Id)
 				return fmt.Errorf("output %q: %w", port.Name, e)
@@ -190,7 +192,7 @@ func (s *Server) createSubgraph(ctx context.Context, req *mcpsdk.CallToolRequest
 					if e != nil {
 						return e
 					}
-					id, e := createBoundary(child, subgraph.OutputNodeTypeKey, port.Name, typeKey, "")
+					id, e := createBoundary(child, subgraph.OutputNodeTypeKey, port.Name, typeKey, "", port.Description)
 					if e != nil {
 						return e
 					}
@@ -234,7 +236,7 @@ func outputPortTypeKey(node nodes.Node, portName string) (string, error) {
 	return typed.Type(), nil
 }
 
-func createBoundary(child *graph.Graph, kind, name, portType, defaultValue string) (string, error) {
+func createBoundary(child *graph.Graph, kind, name, portType, defaultValue, description string) (string, error) {
 	_, id, err := child.CreateBoundaryNode(kind, portType)
 	if err != nil {
 		return "", err
@@ -247,6 +249,11 @@ func createBoundary(child *graph.Graph, kind, name, portType, defaultValue strin
 	}
 	if err := child.SetBoundaryNodeInfo(id, name); err != nil {
 		return "", err
+	}
+	if description != "" {
+		if err := child.SetBoundaryPortDescriptions(map[string]string{id: description}); err != nil {
+			return "", err
+		}
 	}
 	return id, nil
 }
@@ -457,21 +464,23 @@ func describePorts(ports map[string]ConvertedPort) string {
 }
 
 type BoundaryRename struct {
-	NodeId string `json:"nodeId,omitempty" jsonschema:"the boundary node inside the subgraph (from create_subgraph's inputs/outputs map, convert_to_subgraph, or describe_graph scoped to the subgraph). Either this or port."`
-	Port   string `json:"port,omitempty" jsonschema:"the port's current name, instead of nodeId. Refused when an input and an output share it."`
-	Name   string `json:"name" jsonschema:"the new port name callers see on every instance"`
+	NodeId      string `json:"nodeId,omitempty" jsonschema:"the boundary node inside the subgraph (from create_subgraph's inputs/outputs map, convert_to_subgraph, or describe_graph scoped to the subgraph). Either this or port."`
+	Port        string `json:"port,omitempty" jsonschema:"the port's current name, instead of nodeId. Refused when an input and an output share it."`
+	Name        string `json:"name,omitempty" jsonschema:"the new port name callers see on every instance; omit to keep it"`
+	Description string `json:"description,omitempty" jsonschema:"the new description shown on the port of every instance; omit to keep it"`
 }
 
 type RenameBoundaryPortInput struct {
-	SubgraphId string           `json:"subgraphId"`
-	NodeId     string           `json:"nodeId,omitempty" jsonschema:"the boundary node inside the subgraph (from create_subgraph's inputs/outputs map, convert_to_subgraph, or describe_graph scoped to the subgraph)"`
-	Name       string           `json:"name,omitempty" jsonschema:"the new port name callers see on every instance"`
-	Renames    []BoundaryRename `json:"renames,omitempty" jsonschema:"several renames in one call; nodeId and name are then ignored. Applied as one edit, so names may trade places, and nothing is renamed when any entry fails."`
+	SubgraphId  string           `json:"subgraphId"`
+	NodeId      string           `json:"nodeId,omitempty" jsonschema:"the boundary node inside the subgraph (from create_subgraph's inputs/outputs map, convert_to_subgraph, or describe_graph scoped to the subgraph)"`
+	Name        string           `json:"name,omitempty" jsonschema:"the new port name callers see on every instance; omit to keep it"`
+	Description string           `json:"description,omitempty" jsonschema:"the new description shown on the port of every instance; omit to keep it"`
+	Renames     []BoundaryRename `json:"renames,omitempty" jsonschema:"several ports in one call; nodeId, name and description are then ignored. Applied as one edit, so names may trade places, and nothing changes when any entry fails."`
 }
 
 type RenameBoundaryPortOutput struct {
 	Renamed bool `json:"renamed"`
-	Count   int  `json:"count" jsonschema:"how many ports were renamed"`
+	Count   int  `json:"count" jsonschema:"how many ports were changed"`
 }
 
 func (s *Server) renameBoundaryPort(ctx context.Context, req *mcpsdk.CallToolRequest, in RenameBoundaryPortInput) (*mcpsdk.CallToolResult, RenameBoundaryPortOutput, error) {
@@ -484,27 +493,48 @@ func (s *Server) renameBoundaryPort(ctx context.Context, req *mcpsdk.CallToolReq
 		}
 		renames := in.Renames
 		if len(renames) == 0 {
-			renames = []BoundaryRename{{NodeId: in.NodeId, Name: in.Name}}
+			renames = []BoundaryRename{{NodeId: in.NodeId, Name: in.Name, Description: in.Description}}
 		}
-		byID := make(map[string]string, len(renames))
+		names := make(map[string]string, len(renames))
+		descriptions := make(map[string]string, len(renames))
+		seen := make(map[string]bool, len(renames))
 		for i, rename := range renames {
-			id, e := s.resolveBoundary(child, in.SubgraphId, rename)
-			if e != nil {
+			wrap := func(e error) error {
 				if len(in.Renames) > 0 {
 					return fmt.Errorf("renames[%d]: %w", i, e)
 				}
 				return e
 			}
-			if _, twice := byID[id]; twice {
-				return fmt.Errorf("renames[%d]: boundary node %q is renamed twice", i, id)
+			if strings.TrimSpace(rename.Name) == "" && strings.TrimSpace(rename.Description) == "" {
+				return wrap(fmt.Errorf("name or description is required"))
 			}
-			byID[id] = rename.Name
+			id, e := s.resolveBoundary(child, in.SubgraphId, rename)
+			if e != nil {
+				return wrap(e)
+			}
+			if seen[id] {
+				return wrap(fmt.Errorf("boundary node %q is changed twice", id))
+			}
+			seen[id] = true
+			if strings.TrimSpace(rename.Name) != "" {
+				names[id] = rename.Name
+			}
+			if strings.TrimSpace(rename.Description) != "" {
+				descriptions[id] = rename.Description
+			}
 		}
-		if e := child.RenameBoundaryPorts(byID); e != nil {
-			return e
+		if len(names) > 0 {
+			if e := child.RenameBoundaryPorts(names); e != nil {
+				return e
+			}
+		}
+		if len(descriptions) > 0 {
+			if e := child.SetBoundaryPortDescriptions(descriptions); e != nil {
+				return e
+			}
 		}
 		out.Renamed = true
-		out.Count = len(byID)
+		out.Count = len(seen)
 		return nil
 	})
 	return nil, out, err
@@ -679,6 +709,7 @@ type BoundaryPortSpec struct {
 	Kind          string            `json:"kind" jsonschema:"'input' or 'output'"`
 	PortType      string            `json:"portType" jsonschema:"the port's data type key"`
 	Name          string            `json:"name" jsonschema:"the port name seen on instances"`
+	Description   string            `json:"description,omitempty" jsonschema:"shown on the port of every instance"`
 	WireInstances *NodeInputElement `json:"wireInstances,omitempty" jsonschema:"for an input: what to feed every existing instance in this same call - {variable: path}, {value: json literal}, or {nodeId, port} (looked up in each instance's own scope)"`
 	Default       string            `json:"default,omitempty" jsonschema:"for an input: JSON literal an unwired instance reads. Omitted, it is the value or the variable's current value that wireInstances feeds"`
 }
@@ -688,10 +719,11 @@ type CreateBoundaryNodeInput struct {
 	Kind          string             `json:"kind,omitempty" jsonschema:"either 'input' or 'output' — whether this port feeds a value into the subgraph or exposes one out of it"`
 	PortType      string             `json:"portType,omitempty" jsonschema:"the boundary port's data type key, e.g. float64, github.com/EliCDavis/vector/vector3.Vector[float64]"`
 	Name          string             `json:"name,omitempty" jsonschema:"the port name callers will see on nodes created by instantiate_subgraph. This is the OUTSIDE name only; the boundary node's own ports are always called 'Value' regardless of what you name it here"`
+	Description   string             `json:"description,omitempty" jsonschema:"shown on the port of every instance"`
 	WireInstances *NodeInputElement  `json:"wireInstances,omitempty" jsonschema:"for an input: feed every existing instance of the subgraph in this same call - {variable: path}, {value: json literal} (one literal per instance), or {nodeId, port} (looked up in each instance's own scope). Without it the new port is unconnected on every instance and reads 'default', else the type's zero value."`
 	Default       string             `json:"default,omitempty" jsonschema:"for an input: JSON literal an unwired instance reads. Omitted, it is the value or the variable's current value that wireInstances feeds"`
 	Through       []string           `json:"through,omitempty" jsonschema:"for an input: the subgraph ids that nest this one, outermost first - ['outer','middle'] when outer places middle and middle places subgraphId. Each gets a same-named input wired to its inner instances, so the value reaches this port from the outermost's instances in one call; wireInstances then feeds the outermost's instances."`
-	Ports         []BoundaryPortSpec `json:"ports,omitempty" jsonschema:"several ports in one call, each with its own kind, name, portType, default and wireInstances; the single-port fields must then be left out. 'through' applies to every input in the list."`
+	Ports         []BoundaryPortSpec `json:"ports,omitempty" jsonschema:"several ports in one call, each with its own kind, name, portType, description, default and wireInstances; the single-port fields must then be left out. 'through' applies to every input in the list."`
 }
 
 type CreatedBoundaryPort struct {
@@ -785,7 +817,7 @@ func (s *Server) addBoundaryPort(subgraphID string, spec BoundaryPortSpec, throu
 		}
 	}
 
-	id, err := createBoundary(child, typeKey, spec.Name, spec.PortType, defaultValue)
+	id, err := createBoundary(child, typeKey, spec.Name, spec.PortType, defaultValue, spec.Description)
 	if err != nil {
 		return port, err
 	}
@@ -813,7 +845,7 @@ func (s *Server) addBoundaryPort(subgraphID string, spec BoundaryPortSpec, throu
 				port.Unwired = append(port.Unwired, fmt.Sprintf("%s: an instance of %q outside the through chain", placement, target))
 			}
 		}
-		outerID, err := createBoundary(outerGraph, subgraph.InputNodeTypeKey, spec.Name, spec.PortType, defaultValue)
+		outerID, err := createBoundary(outerGraph, subgraph.InputNodeTypeKey, spec.Name, spec.PortType, defaultValue, spec.Description)
 		if err != nil {
 			return port, fmt.Errorf("through: subgraph %q: %w", outer, err)
 		}
@@ -854,7 +886,7 @@ func (s *Server) createBoundaryNode(ctx context.Context, req *mcpsdk.CallToolReq
 	var err error
 	s.atomic(&err, func() error {
 		if len(in.Ports) == 0 {
-			port, e := s.addBoundaryPort(in.SubgraphId, BoundaryPortSpec{Kind: in.Kind, PortType: in.PortType, Name: in.Name, WireInstances: in.WireInstances, Default: in.Default}, in.Through)
+			port, e := s.addBoundaryPort(in.SubgraphId, BoundaryPortSpec{Kind: in.Kind, PortType: in.PortType, Name: in.Name, Description: in.Description, WireInstances: in.WireInstances, Default: in.Default}, in.Through)
 			if e != nil {
 				return e
 			}
@@ -865,6 +897,7 @@ func (s *Server) createBoundaryNode(ctx context.Context, req *mcpsdk.CallToolReq
 		for field, set := range map[string]bool{
 			"kind": in.Kind != "", "name": in.Name != "", "portType": in.PortType != "",
 			"default": in.Default != "", "wireInstances": in.WireInstances != nil,
+			"description": in.Description != "",
 		} {
 			if set {
 				return fmt.Errorf("%q belongs inside each \"ports\" entry", field)
@@ -1138,7 +1171,7 @@ func (s *Server) registerSubgraphTools() {
 
 	mcpsdk.AddTool(s.sdk, &mcpsdk.Tool{
 		Name:        "rename_boundary_port",
-		Description: "Rename a subgraph's input or output ports as seen on its instances. Existing wiring on every instance follows the rename. Pass 'renames' to rename several in one call (each by nodeId or current port name); they are applied as one edit, so two ports may trade names.",
+		Description: "Rename a subgraph's input or output ports as seen on its instances, or set their descriptions. Existing wiring on every instance follows the rename. Pass 'renames' to rename several in one call (each by nodeId or current port name); they are applied as one edit, so two ports may trade names.",
 	}, s.renameBoundaryPort)
 
 	mcpsdk.AddTool(s.sdk, &mcpsdk.Tool{

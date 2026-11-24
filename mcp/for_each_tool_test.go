@@ -46,8 +46,8 @@ func TestSetForEachTogglesAPlacedInstanceAndReportsDroppedEdges(t *testing.T) {
 	callTool(t, session, "instantiate_subgraph", map[string]any{"subgraphId": "double", "inputs": map[string]any{"x": map[string]any{"value": "2"}}}, &placed)
 	var consumer polyformmcp.CreateNodeOutput
 	callTool(t, session, "create_node", map[string]any{
-		"type":   marchNodeType,
-		"inputs": map[string]any{"Resolution": map[string]any{"nodeId": placed.NodeId, "port": "y"}},
+		"type":   "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/modeling/extrude.OutlineNode]",
+		"inputs": map[string]any{"Smoothing Angle": map[string]any{"nodeId": placed.NodeId, "port": "y"}},
 	}, &consumer)
 
 	var out polyformmcp.SetForEachOutput

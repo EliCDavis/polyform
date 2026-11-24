@@ -223,6 +223,28 @@ func TestGenerateDefaultsToProjectDist(t *testing.T) {
 	}
 }
 
+func TestGenerateWritesARelativeOutputDirInsideTheProject(t *testing.T) {
+	session := testSession(t)
+	dir := t.TempDir()
+	callTool(t, session, "start_project", map[string]any{"path": dir, "outsideRoot": true}, &polyformmcp.StartProjectOutput{})
+
+	var text polyformmcp.CreateNodeOutput
+	callTool(t, session, "create_node", map[string]any{
+		"type":   textNodeType,
+		"inputs": map[string]any{"In": map[string]any{"value": `"hello"`}},
+	}, &text)
+	callTool(t, session, "set_producer", map[string]any{
+		"nodeId": text.NodeId, "port": "Out", "name": "hello.txt",
+	}, nil)
+
+	var out polyformmcp.GenerateOutput
+	callTool(t, session, "generate", map[string]any{"outputDir": "exports"}, &out)
+
+	assert.Equal(t, filepath.Join(dir, "exports"), out.OutputDir)
+	require.NotEmpty(t, out.Files)
+	assert.FileExists(t, out.Files[0])
+}
+
 func TestGenerateWithoutProjectRequiresOutputDir(t *testing.T) {
 	session := testSession(t)
 	msg := callToolExpectingError(t, session, "generate", map[string]any{})

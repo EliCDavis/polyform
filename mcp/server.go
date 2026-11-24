@@ -18,6 +18,8 @@ import (
 
 	"github.com/EliCDavis/polyform/generator/graph"
 	"github.com/EliCDavis/polyform/generator/graph/history"
+	"github.com/EliCDavis/polyform/generator/lang/catalog"
+	"github.com/EliCDavis/polyform/generator/registry"
 	"github.com/EliCDavis/polyform/nodes"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -28,6 +30,7 @@ type Server struct {
 	graph *graph.Instance
 	sdk   *mcpsdk.Server
 	mu    sync.Mutex
+	nodes *catalog.Catalog
 
 	// projectDir, once set by start_project, is where autosaveLocked writes
 	// after every successful tool call. Empty means no project is active
@@ -57,7 +60,7 @@ type Server struct {
 // instance is mutated in place by the tools this server registers, so
 // callers should not otherwise touch it concurrently.
 func NewServer(g *graph.Instance) *Server {
-	s := &Server{graph: g, lastCalls: map[string]string{}}
+	s := &Server{graph: g, lastCalls: map[string]string{}, nodes: catalog.New(registry.Types())}
 	s.sdk = mcpsdk.NewServer(&mcpsdk.Implementation{
 		Name:    "polyform",
 		Version: "0.1.0",
@@ -84,6 +87,7 @@ func NewServer(g *graph.Instance) *Server {
 	s.registerSphereSurfacePointTools()
 	s.registerHistoryTools()
 	s.registerIssueTools()
+	s.registerLangTools()
 
 	s.sdk.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
 		return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {

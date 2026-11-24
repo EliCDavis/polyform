@@ -246,7 +246,7 @@ func (s *Server) deleteVariantSet(ctx context.Context, req *mcpsdk.CallToolReque
 type RunVariantSweepInput struct {
 	Name          string `json:"name" jsonschema:"name of an existing variant set to sweep"`
 	Mode          string `json:"mode,omitempty" jsonschema:"cross (default): every combination of the dimensions, their counts multiplied. oneAtATime: one variant per dimension value with every other variable at its live value, their counts added - the robustness check for each control's extremes."`
-	OutputDir     string `json:"outputDir" jsonschema:"folder to write one numbered subfolder per variant into, e.g. 'polyform-output/sweep', plus variants.json"`
+	OutputDir     string `json:"outputDir" jsonschema:"folder to write one numbered subfolder per variant into, plus variants.json; relative to the project while one is active"`
 	Limit         int    `json:"limit,omitempty" jsonschema:"run at most this many variants; omitted or 0 runs the whole set"`
 	Sample        string `json:"sample,omitempty" jsonschema:"which variants limit keeps: first (default), spaced (evenly through the set, both ends included) or random (seeded)"`
 	Seed          int64  `json:"seed,omitempty" jsonschema:"seed for sample random; omitted picks one and reports it"`
@@ -284,7 +284,8 @@ func (s *Server) runVariantSweep(ctx context.Context, req *mcpsdk.CallToolReques
 		if e != nil {
 			return e
 		}
-		if in.OutputDir == "" {
+		dir := s.projectPath(in.OutputDir)
+		if dir == "" {
 			return fmt.Errorf("outputDir is required")
 		}
 
@@ -330,7 +331,7 @@ func (s *Server) runVariantSweep(ctx context.Context, req *mcpsdk.CallToolReques
 			}
 		}
 
-		if e := os.MkdirAll(in.OutputDir, os.ModePerm); e != nil {
+		if e := os.MkdirAll(dir, os.ModePerm); e != nil {
 			return e
 		}
 		out.Mode = mode
@@ -339,7 +340,7 @@ func (s *Server) runVariantSweep(ctx context.Context, req *mcpsdk.CallToolReques
 		out.Folders = []string{}
 		out.Variants = []VariantResult{}
 		for i, profile := range combinations {
-			result, e := s.runVariant(in.OutputDir, i, indices[i], profile)
+			result, e := s.runVariant(dir, i, indices[i], profile)
 			if e != nil {
 				return e
 			}
@@ -348,7 +349,7 @@ func (s *Server) runVariantSweep(ctx context.Context, req *mcpsdk.CallToolReques
 		}
 		out.Ran = len(out.Variants)
 
-		out.Manifest = filepath.Join(in.OutputDir, "variants.json")
+		out.Manifest = filepath.Join(dir, "variants.json")
 		table, e := json.MarshalIndent(struct {
 			Set               string          `json:"set"`
 			Mode              string          `json:"mode"`

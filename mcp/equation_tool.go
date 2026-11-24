@@ -130,7 +130,7 @@ func buildEquation(child *graph.Graph, spec equationSpec) (equationBuild, error)
 		}
 		outID, kept := spec.existingOutputs[statement.output]
 		if !kept {
-			if outID, err = createBoundary(child, subgraph.OutputNodeTypeKey, statement.output, portType, ""); err != nil {
+			if outID, err = createBoundary(child, subgraph.OutputNodeTypeKey, statement.output, portType, "", ""); err != nil {
 				return built, err
 			}
 		}
