@@ -1,0 +1,50 @@
+{
+  "name": "polyform-pf",
+  "displayName": "Polyform .pf",
+  "description": "Syntax highlighting for polyform .pf graph source",
+  "version": "0.1.0",
+  "publisher": "EliCDavis",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/EliCDavis/polyform"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "pf",
+        "aliases": [
+          "Polyform",
+          "pf"
+        ],
+        "extensions": [
+          ".pf"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "pf",
+        "scopeName": "source.pf",
+        "path": "./syntaxes/pf.tmLanguage.json"
+      },
+      {
+        "scopeName": "markdown.pf.codeblock",
+        "path": "./syntaxes/pf.markdown.tmLanguage.json",
+        "injectTo": [
+          "text.html.markdown"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.block.pf": "pf"
+        }
+      }
+    ]
+  }
+}

@@ -15,8 +15,17 @@ import (
 	"github.com/EliCDavis/polyform/nodes"
 )
 
+func (a *Instance) ApplyAppSchema(jsonPayload []byte) error {
+	return a.loadOver(func() error { return a.applyAppSchema(jsonPayload, nil) })
+}
+
+// ApplyApp loads a graph that holds no binary buffers.
+func (a *Instance) ApplyApp(app persistence.App) error {
+	return a.loadOver(func() error { return a.applyApp(app, jbtf.Decoder{}, nil) })
+}
+
 // A failed load leaves the open graph as it was.
-func (a *Instance) ApplyAppSchema(jsonPayload []byte) (err error) {
+func (a *Instance) loadOver(load func() error) (err error) {
 	a.mu().Lock()
 	defer a.mu().Unlock()
 
@@ -35,7 +44,7 @@ func (a *Instance) ApplyAppSchema(jsonPayload []byte) (err error) {
 			err = fmt.Errorf("%w (and restoring the open graph failed: %v)", err, restoreErr)
 		}
 	}()
-	return a.applyAppSchema(jsonPayload, nil)
+	return load()
 }
 
 func parseSavedGraph(payload []byte) (app persistence.App, decoder jbtf.Decoder, err error) {
@@ -54,6 +63,10 @@ func (a *Instance) applyAppSchema(jsonPayload []byte, blobs map[string][]byte) e
 	if err != nil {
 		return err
 	}
+	return a.applyApp(app, decoder, blobs)
+}
+
+func (a *Instance) applyApp(app persistence.App, decoder jbtf.Decoder, blobs map[string][]byte) (err error) {
 	variables := variable.NewDecoder(decoder, blobs)
 
 	a.Reset()

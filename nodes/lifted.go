@@ -121,6 +121,8 @@ func (l liftedScalar[T]) BuildDynamicArrayOutput(source DynamicSource) OutputPor
 	return NewDynamicOutput[[]T](source)
 }
 
+func (l liftedScalar[T]) Lifts() bool { return true }
+
 func (l *Lifted[T]) BuildDynamicArrayOutput(source DynamicSource) OutputPort {
 	return NewDynamicOutput[[]T](source)
 }
@@ -461,3 +463,9 @@ type InstanceTyped interface {
 }
 
 func (o *liftedOutput) InstanceType() string { return o.Type() }
+
+type Lifting interface {
+	Lifts() bool
+}
+
+func (o *liftedOutput) Lifts() bool { return true }
