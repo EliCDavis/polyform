@@ -1,4 +1,4 @@
-package generator_test
+package coverage_test
 
 import (
 	"bytes"
@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EliCDavis/polyform/generator"
+	"github.com/EliCDavis/polyform/generator/coverage"
 	"github.com/EliCDavis/polyform/generator/parameter"
 	"github.com/EliCDavis/polyform/refutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestNodeCoverageCountsTypesInNestedGraphsAndSkipsAutosave(t *testing.T) {
+func TestScanCountsTypesInNestedGraphsAndSkipsAutosave(t *testing.T) {
 	types := &refutil.TypeFactory{}
 	refutil.RegisterType[parameter.Value[float64]](types)
 	refutil.RegisterType[parameter.Value[int]](types)
@@ -41,7 +41,7 @@ func TestNodeCoverageCountsTypesInNestedGraphsAndSkipsAutosave(t *testing.T) {
 	write("a/autosave.json", `{"data":{"nodes":{"n":{"type":"`+intKey+`"}}}}`)
 	write("b/notes.json", `{"hello":"world"}`)
 
-	report, err := generator.NodeCoverage(types, root)
+	report, err := coverage.Scan(types, root)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{filepath.Join("a", "graph.json")}, report.Graphs)
@@ -54,7 +54,7 @@ func TestNodeCoverageCountsTypesInNestedGraphsAndSkipsAutosave(t *testing.T) {
 }
 
 func TestRankAdditionsPicksGreedilyAndSkipsCoveredTypes(t *testing.T) {
-	report := generator.CoverageReport{
+	report := coverage.Report{
 		Graphs: []string{"a", "b", "c"},
 		Usage: map[string][]string{
 			"x": {"a", "b"},
@@ -67,7 +67,7 @@ func TestRankAdditionsPicksGreedilyAndSkipsCoveredTypes(t *testing.T) {
 
 	picks := report.RankAdditions(map[string]bool{"v": true}, 10)
 
-	assert.Equal(t, []generator.CoverageAddition{
+	assert.Equal(t, []coverage.Addition{
 		{Graph: "b", Adds: 3},
 		{Graph: "a", Adds: 1},
 	}, picks)

@@ -113,7 +113,7 @@ func TestSliceAndReverseKeepTheArrayType(t *testing.T) {
 	slice := &nodes.Struct[arrays.SliceNode]{}
 	wire(t, slice, "Array", values)
 	wire(t, slice, "Start", nodes.ConstOutput[int]{Val: 1})
-	wire(t, slice, "End", nodes.ConstOutput[int]{Val: 3})
+	wire(t, slice, "Count", nodes.ConstOutput[int]{Val: 2})
 
 	out := slice.Outputs()["Out"]
 	assert.Equal(t, "[]github.com/EliCDavis/vector/vector3.Vector[float64]", out.(nodes.Typed).Type())
@@ -148,12 +148,21 @@ func TestSliceClampsOutOfRangeBounds(t *testing.T) {
 	node := &nodes.Struct[arrays.SliceNode]{}
 	wire(t, node, "Array", vectors(vector3.Zero[float64](), vector3.One[float64]()))
 	wire(t, node, "Start", nodes.ConstOutput[int]{Val: -5})
-	wire(t, node, "End", nodes.ConstOutput[int]{Val: 99})
+	wire(t, node, "Count", nodes.ConstOutput[int]{Val: 99})
 
 	assert.Len(t, node.Outputs()["Out"].(nodes.Output[[]vector3.Float64]).Value(), 2)
 }
 
-func TestSliceWithNoEndRunsToTheEnd(t *testing.T) {
+func TestSliceCountsFromAStartBeforeTheArray(t *testing.T) {
+	node := &nodes.Struct[arrays.SliceNode]{}
+	wire(t, node, "Array", vectors(vector3.Zero[float64](), vector3.One[float64](), vector3.One[float64]()))
+	wire(t, node, "Start", nodes.ConstOutput[int]{Val: -5})
+	wire(t, node, "Count", nodes.ConstOutput[int]{Val: 1})
+
+	assert.Equal(t, []vector3.Float64{vector3.Zero[float64]()}, node.Outputs()["Out"].(nodes.Output[[]vector3.Float64]).Value())
+}
+
+func TestSliceWithNoCountRunsToTheEnd(t *testing.T) {
 	node := &nodes.Struct[arrays.SliceNode]{}
 	wire(t, node, "Array", vectors(vector3.Zero[float64](), vector3.One[float64](), vector3.One[float64]()))
 	wire(t, node, "Start", nodes.ConstOutput[int]{Val: 1})
@@ -161,11 +170,20 @@ func TestSliceWithNoEndRunsToTheEnd(t *testing.T) {
 	assert.Len(t, node.Outputs()["Out"].(nodes.Output[[]vector3.Float64]).Value(), 2)
 }
 
-func TestSliceEndZeroIsEmpty(t *testing.T) {
+func TestSliceNegativeCountRunsToTheEnd(t *testing.T) {
+	node := &nodes.Struct[arrays.SliceNode]{}
+	wire(t, node, "Array", vectors(vector3.Zero[float64](), vector3.One[float64](), vector3.One[float64]()))
+	wire(t, node, "Start", nodes.ConstOutput[int]{Val: -2})
+	wire(t, node, "Count", nodes.ConstOutput[int]{Val: -7})
+
+	assert.Len(t, node.Outputs()["Out"].(nodes.Output[[]vector3.Float64]).Value(), 2)
+}
+
+func TestSliceCountZeroIsEmpty(t *testing.T) {
 	node := &nodes.Struct[arrays.SliceNode]{}
 	wire(t, node, "Array", vectors(vector3.Zero[float64](), vector3.One[float64]()))
 	wire(t, node, "Start", nodes.ConstOutput[int]{Val: 0})
-	wire(t, node, "End", nodes.ConstOutput[int]{Val: 0})
+	wire(t, node, "Count", nodes.ConstOutput[int]{Val: 0})
 
 	assert.Empty(t, node.Outputs()["Out"].(nodes.Output[[]vector3.Float64]).Value())
 }

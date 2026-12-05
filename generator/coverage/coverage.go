@@ -1,4 +1,4 @@
-package generator
+package coverage
 
 import (
 	"encoding/json"
@@ -15,15 +15,15 @@ import (
 	"github.com/EliCDavis/polyform/refutil"
 )
 
-type CoverageReport struct {
+type Report struct {
 	Graphs []string
 	Usage  map[string][]string
 	Paths  map[string][]string
 	names  map[string]string
 }
 
-func NodeCoverage(types *refutil.TypeFactory, root string) (CoverageReport, error) {
-	report := CoverageReport{
+func Scan(types *refutil.TypeFactory, root string) (Report, error) {
+	report := Report{
 		Usage: make(map[string][]string),
 		Paths: make(map[string][]string),
 		names: make(map[string]string),
@@ -98,12 +98,12 @@ func collectTypes(v any, visit func(string)) {
 	}
 }
 
-type CoverageAddition struct {
+type Addition struct {
 	Graph string
 	Adds  int
 }
 
-func (r CoverageReport) Used() map[string]bool {
+func (r Report) Used() map[string]bool {
 	used := make(map[string]bool)
 	for key, graphs := range r.Usage {
 		if len(graphs) > 0 {
@@ -113,7 +113,7 @@ func (r CoverageReport) Used() map[string]bool {
 	return used
 }
 
-func (r CoverageReport) RankAdditions(covered map[string]bool, limit int) []CoverageAddition {
+func (r Report) RankAdditions(covered map[string]bool, limit int) []Addition {
 	perGraph := make(map[string][]string)
 	for key, graphs := range r.Usage {
 		for _, g := range graphs {
@@ -126,7 +126,7 @@ func (r CoverageReport) RankAdditions(covered map[string]bool, limit int) []Cove
 		seen[key] = true
 	}
 
-	var picks []CoverageAddition
+	var picks []Addition
 	for len(picks) < limit {
 		best, bestAdds := "", 0
 		for _, g := range r.Graphs {
@@ -143,7 +143,7 @@ func (r CoverageReport) RankAdditions(covered map[string]bool, limit int) []Cove
 		if bestAdds == 0 {
 			break
 		}
-		picks = append(picks, CoverageAddition{Graph: best, Adds: bestAdds})
+		picks = append(picks, Addition{Graph: best, Adds: bestAdds})
 		for _, key := range perGraph[best] {
 			seen[key] = true
 		}
@@ -151,7 +151,7 @@ func (r CoverageReport) RankAdditions(covered map[string]bool, limit int) []Cove
 	return picks
 }
 
-func WriteAdditionsMarkdown(out io.Writer, base int, total int, picks []CoverageAddition) error {
+func WriteAdditionsMarkdown(out io.Writer, base int, total int, picks []Addition) error {
 	var b strings.Builder
 	b.WriteString("## Best additions\n\n| Graph | Adds | Covered |\n| --- | --- | --- |\n")
 	covered := base
@@ -163,7 +163,7 @@ func WriteAdditionsMarkdown(out io.Writer, base int, total int, picks []Coverage
 	return err
 }
 
-func (r CoverageReport) WriteMarkdown(out io.Writer) error {
+func (r Report) WriteMarkdown(out io.Writer) error {
 	used := len(r.Used())
 
 	var b strings.Builder

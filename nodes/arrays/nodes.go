@@ -168,8 +168,8 @@ func (i IndicesNode) Out(out *nodes.StructOutput[[]int]) {
 
 type SliceNode struct {
 	Array nodes.DynamicPort[[]Element] `description:"The array to take a run out of."`
-	Start nodes.Output[int]            `description:"First element to keep, counting from 0."`
-	End   nodes.Output[int]            `description:"One past the last element to keep." default:"2147483647"`
+	Start nodes.Output[int]            `description:"First element to keep; negative counts from the end."`
+	Count nodes.Output[int]            `description:"Elements to keep; negative keeps the rest." default:"-1"`
 }
 
 func (SliceNode) Description() string {
@@ -185,12 +185,12 @@ func (s SliceNode) Out(out *nodes.Dynamic[[]Element]) {
 	}
 
 	start := nodes.GetOutputValue(out, s.Start)
-	end := nodes.GetOutputValue(out, s.End)
 	if start < 0 {
-		start += values.Len()
+		start = max(start+values.Len(), 0)
 	}
-	if end < 0 {
-		end += values.Len()
+	end := values.Len()
+	if count := nodes.GetOutputValue(out, s.Count); count >= 0 && count < end-start {
+		end = start + count
 	}
 	out.Set(values.Range(start, end))
 }

@@ -91,9 +91,6 @@ type Lifted[T any] struct {
 	report ExecutionReport
 }
 
-// 1 when carrying an array, 0 for a single value.
-func (l *Lifted[T]) Rank() int { return int(l.rank) }
-
 func (l *Lifted[T]) CaptureError(err error) {
 	if err == nil {
 		return

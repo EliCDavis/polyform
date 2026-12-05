@@ -14,6 +14,7 @@ import (
 
 	"github.com/EliCDavis/polyform/generator/cast"
 	"github.com/EliCDavis/polyform/generator/cli"
+	"github.com/EliCDavis/polyform/generator/coverage"
 	"github.com/EliCDavis/polyform/generator/edit"
 	"github.com/EliCDavis/polyform/generator/graph"
 	"github.com/EliCDavis/polyform/generator/manifest"
@@ -628,7 +629,7 @@ func (a *App) Run(args []string) error {
 				},
 			},
 			Run: func(appState *cli.RunState) error {
-				report, err := NodeCoverage(registry.Types(), appState.String("folder"))
+				report, err := coverage.Scan(registry.Types(), appState.String("folder"))
 				if err != nil {
 					return err
 				}
@@ -638,7 +639,7 @@ func (a *App) Run(args []string) error {
 					return report.WriteMarkdown(appState.Out)
 				}
 
-				baseline, err := NodeCoverage(registry.Types(), baselineFolder)
+				baseline, err := coverage.Scan(registry.Types(), baselineFolder)
 				if err != nil {
 					return err
 				}
@@ -646,7 +647,7 @@ func (a *App) Run(args []string) error {
 					return err
 				}
 				covered := baseline.Used()
-				return WriteAdditionsMarkdown(appState.Out, len(covered), len(baseline.Usage), report.RankAdditions(covered, 10))
+				return coverage.WriteAdditionsMarkdown(appState.Out, len(covered), len(baseline.Usage), report.RankAdditions(covered, 10))
 			},
 		},
 		{
