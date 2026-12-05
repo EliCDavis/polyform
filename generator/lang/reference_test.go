@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var pfBlock = regexp.MustCompile("(?s)```pf\n(.*?)```")
+var pfBlock = regexp.MustCompile("(?s)```pf\r?\n(.*?)```")
 
 func TestReferenceExamplesBuild(t *testing.T) {
 	blocks := pfBlock.FindAllStringSubmatch(lang.Reference, -1)

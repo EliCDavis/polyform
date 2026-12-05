@@ -759,6 +759,33 @@ out := Producer(Name: "x", Manifest: gltf.Manifest(Models: [arrays.Spread(Array:
 	assert.Equal(t, []float64{3, 4}, evaluate(t, instance, "e", "Last"))
 }
 
+func TestListSlicesMatchPythonBoundsWhenWired(t *testing.T) {
+	src := `
+xs := [1.0, 2.0, 3.0, 4.0]
+graph Cut(L []float64, Lo int, Hi int) (Wired []float64, Fixed []float64) {
+	Wired = L[Lo:Hi]
+	Fixed = L[-9:-2]
+}
+before := Cut(L: xs, Lo: -9, Hi: -2)
+inner := Cut(L: xs, Lo: 1, Hi: -1)
+crossed := Cut(L: xs, Lo: 3, Hi: 1)
+past := Cut(L: xs, Lo: -1, Hi: 9)
+short := Cut(L: xs, Lo: 0, Hi: -9)
+all := arrays.Concat(Arrays: [before.Wired, before.Fixed, inner.Wired, crossed.Wired, past.Wired, short.Wired])
+a := gltf.Model(Mesh: primitives.Cube(Width: all))
+out := Producer(Name: "x", Manifest: gltf.Manifest(Models: [arrays.Spread(Array: a)]))
+`
+	instance, warnings, err := lang.Build(src, config())
+	require.NoError(t, err)
+	assert.Empty(t, warnings)
+	assert.Equal(t, []float64{1, 2}, evaluate(t, instance, "before", "Wired"))
+	assert.Equal(t, []float64{1, 2}, evaluate(t, instance, "before", "Fixed"))
+	assert.Equal(t, []float64{2, 3}, evaluate(t, instance, "inner", "Wired"))
+	assert.Empty(t, evaluate(t, instance, "crossed", "Wired"))
+	assert.Equal(t, []float64{4}, evaluate(t, instance, "past", "Wired"))
+	assert.Empty(t, evaluate(t, instance, "short", "Wired"))
+}
+
 func TestGraphBodyReadsItsOwnResults(t *testing.T) {
 	src := `
 graph Span(X0 float64, X1 float64) (Start float64, End float64, Width float64, Wide bool) {

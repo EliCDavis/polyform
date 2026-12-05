@@ -136,13 +136,63 @@ func (l *lowerer) slice(s *scope, v *syntax.Slice, expected catalog.Type) operan
 		}
 		list = l.hold(s, list, "")
 	}
+	slice := nodeCall{name: "arrays.Slice", ports: []string{"Array", "Start", "Count"}}
 	if !low.present() {
-		low = constantOf(constant.IntAt(v.Position, 0))
+		low = intAt(v.Position, 0)
 	}
 	if !high.present() {
-		high = l.synthesize(s, v.Position, nodeCall{name: "arrays.Length", ports: []string{"Array"}}, "int", catalog.Shape{}, list)
+		slice.ports = slice.ports[:2]
+		return l.synthesize(s, v.Position, slice, expected, catalog.Shape{}, list, low)
 	}
-	return l.synthesize(s, v.Position, nodeCall{name: "arrays.Slice", ports: []string{"Array", "Start", "End"}}, expected, catalog.Shape{}, list, low, high)
+	return l.synthesize(s, v.Position, slice, expected, catalog.Shape{}, list, low, l.sliceCount(s, v.Position, list, low, high))
+}
+
+func (l *lowerer) sliceCount(s *scope, pos syntax.Position, list, low, high operand) operand {
+	var length operand
+	absolute := func(bound operand) operand {
+		if bound.constant != nil && bound.constant.Int >= 0 {
+			return bound
+		}
+		if !length.present() {
+			length = l.synthesize(s, pos, nodeCall{name: "arrays.Length", ports: []string{"Array"}}, "int", catalog.Shape{}, list)
+		}
+		fromEnd := l.intArithmetic(s, pos, syntax.Add, length, bound)
+		if bound.constant != nil {
+			return fromEnd
+		}
+		negative := l.synthesize(s, pos, nodeCall{name: "math.Compare", ports: ab, output: "Less"}.of("int"), "bool", catalog.Shape{Int: true}, bound, intAt(pos, 0))
+		return l.synthesize(s, pos, nodeCall{name: "logic.Select", ports: []string{"Condition", "A", "B"}}, "int", catalog.Shape{}, negative, fromEnd, bound)
+	}
+	end := absolute(high)
+	start := absolute(low)
+	if start.constant == nil {
+		start = l.intMax(s, pos, start)
+	}
+	return l.intMax(s, pos, l.intArithmetic(s, pos, syntax.Subtract, end, start))
+}
+
+func intAt(pos syntax.Position, i int64) operand {
+	return constantOf(constant.IntAt(pos, i))
+}
+
+func (l *lowerer) intArithmetic(s *scope, pos syntax.Position, op syntax.Operator, x, y operand) operand {
+	if y.constant != nil && y.constant.Int == 0 {
+		return x
+	}
+	if x.constant != nil && y.constant != nil {
+		if op == syntax.Subtract {
+			return intAt(pos, x.constant.Int-y.constant.Int)
+		}
+		return intAt(pos, x.constant.Int+y.constant.Int)
+	}
+	return l.synthesize(s, pos, scalarArithmetic[op].of("int"), "int", catalog.Shape{Int: true}, x, y)
+}
+
+func (l *lowerer) intMax(s *scope, pos syntax.Position, x operand) operand {
+	if x.constant != nil {
+		return intAt(pos, max(x.constant.Int, 0))
+	}
+	return l.synthesize(s, pos, nodeCall{name: "math.Max"}.of("int"), "int", catalog.Shape{Int: true}, x, intAt(pos, 0))
 }
 
 func constantBound(bound operand, missing int) (int, bool) {
