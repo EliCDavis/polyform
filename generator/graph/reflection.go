@@ -75,10 +75,12 @@ func BuildNodeTypeSchema(registeredType string, node nodes.Node) schema.NodeType
 			}
 		}
 
+		lifting, lifts := o.(nodes.Lifting)
 		typeSchema.Outputs[name] = schema.NodeTypeOutput{
 			Type:        nodeType,
 			Description: desc,
 			Dynamic:     dynamic,
+			Lifts:       lifts && lifting.Lifts(),
 		}
 	}
 

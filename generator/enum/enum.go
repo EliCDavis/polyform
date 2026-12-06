@@ -164,7 +164,7 @@ func (s Set[T]) ValueOf(name string) (any, error) {
 }
 
 func fold(name string) string {
-	return strings.ToLower(strings.TrimSpace(name))
+	return strings.ToLower(strings.ReplaceAll(name, " ", ""))
 }
 
 func shortName[T any]() string {

@@ -1,0 +1,40 @@
+// Name: Discoball
+// Description: Just a disco ball
+// Version: example
+
+attachmentColor := Variable(
+	Name: "Attachment Color",
+	Description: "Color of the aparatus that attaches to the disco ball",
+	Value: #4b4848,
+)
+radius := Variable(Name: "Radius", Description: "Radius of the disco ball", Value: 1.0)
+stringLength := Variable(Name: "String Length", Description: "How long the string the disco ball hangs from", Value: 2.0)
+
+defaults := Profile(Name: "default", Values: {attachmentColor: #4b4848, radius: 1.0, stringLength: 2.0})
+
+graph Disco_Ball(Radius float64, Material gltf.PolyformMaterial) (Out gltf.PolyformModel) {
+	sphere := primitives.UvSphere(Radius: Radius, Columns: 40, Rows: 40)
+	mirrors := meshops.ScaleAttributeAlongNormal(Mesh: meshops.FlatNormals(Mesh: sphere), Amount: 0.02)
+	shell := gltf.Model(Mesh: mirrors, Material: gltf.Material(RoughnessFactor: 0.25))
+	core := gltf.Model(Mesh: sphere, Material: Material)
+	Out = gltf.Model(Children: [shell, core])
+}
+
+graph Top_Base(Radius float64, Material gltf.PolyformMaterial) (Out gltf.PolyformModel) {
+	cap := primitives.Hemisphere(Capped: true, Columns: 20, Rows: 20)
+	Out = gltf.Model(Mesh: cap, Material: Material, Translation: vector3.New[float64](Y: Radius - 0.4))
+}
+
+graph String(StringLength float64, Radius float64, Material gltf.PolyformMaterial) (Out gltf.PolyformModel) {
+	cord := primitives.Cylinder(Height: StringLength, Radius: 0.05, Sides: 20)
+	Out = gltf.Model(Mesh: cord, Material: Material, Translation: vector3.New[float64](Y: StringLength / 2 + Radius))
+}
+
+attachment := gltf.Material(Color: attachmentColor, RoughnessFactor: 0.3)
+
+disco := gltf.Manifest(Models: [
+	Disco_Ball(Radius: radius, Material: attachment),
+	Top_Base(Radius: radius, Material: attachment),
+	String(StringLength: stringLength, Radius: radius, Material: attachment),
+])
+out := Producer(Name: "disco.glb", Manifest: disco)
