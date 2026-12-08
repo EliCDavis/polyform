@@ -58,6 +58,19 @@ func TestParseListsTheNamesAndIgnoresCase(t *testing.T) {
 	assert.EqualError(t, err, `"Tiny" is not a Compression; expected Fast, Balanced or Smallest`)
 }
 
+type Weight int
+
+var weights = enum.Define(
+	enum.Value(Weight(0), "Sans", ""),
+	enum.Value(Weight(1), "Sans Bold", ""),
+)
+
+func TestParseIgnoresSpacesInAName(t *testing.T) {
+	w, err := weights.Parse("SansBold")
+	require.NoError(t, err)
+	assert.Equal(t, Weight(1), w)
+}
+
 func TestNamesValuesAndDescriptions(t *testing.T) {
 	assert.Equal(t, []string{"Fast", "Balanced", "Smallest"}, compressions.Names())
 	assert.Equal(t, []Compression{Fast, Balanced, Smallest}, compressions.Values())

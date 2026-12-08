@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/template"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/EliCDavis/polyform/generator/coverage"
 	"github.com/EliCDavis/polyform/generator/edit"
 	"github.com/EliCDavis/polyform/generator/graph"
+	"github.com/EliCDavis/polyform/generator/lang"
 	"github.com/EliCDavis/polyform/generator/manifest"
 	"github.com/EliCDavis/polyform/generator/persistence"
 	"github.com/EliCDavis/polyform/generator/registry"
@@ -64,19 +66,47 @@ type appCLI struct {
 	Commands    []*cli.Command
 }
 
+func (a *App) graphConfig() graph.Config {
+	return graph.Config{
+		TypeFactory:     registry.Types(),
+		VariableFactory: a.VariableFactory,
+		Casts:           a.Casts,
+	}
+}
+
 func (a *App) initGraphInstance() {
 	if a.Graph != nil {
 		return
 	}
-	a.Graph = graph.New(graph.Config{
-		TypeFactory:     registry.Types(),
-		VariableFactory: a.VariableFactory,
-		Casts:           a.Casts,
-	})
+	a.Graph = graph.New(a.graphConfig())
 }
 
-func (a *App) loadGraphFromDisk(config string) error {
+func isSource(path string) bool {
+	return filepath.Ext(path) == ".pf"
+}
+
+func (a *App) buildSource(path string, warnings io.Writer) (*graph.Instance, error) {
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	built, diagnostics, err := lang.Build(string(source), a.graphConfig(), lang.Options{Path: path})
+	for _, diagnostic := range diagnostics {
+		fmt.Fprintln(warnings, diagnostic)
+	}
+	return built, err
+}
+
+func (a *App) loadGraphFromDisk(config string, warnings io.Writer) error {
 	if config == "" {
+		return nil
+	}
+	if isSource(config) {
+		built, err := a.buildSource(config, warnings)
+		if err != nil {
+			return err
+		}
+		a.Graph = built
 		return nil
 	}
 
@@ -84,13 +114,7 @@ func (a *App) loadGraphFromDisk(config string) error {
 	if err != nil {
 		return err
 	}
-
-	err = a.ApplySchema(fileData)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return a.ApplySchema(fileData)
 }
 
 func (a *App) Run(args []string) error {
@@ -98,7 +122,7 @@ func (a *App) Run(args []string) error {
 	// a.initGraphInstance()
 
 	graphFlagName := "graph"
-	graphDescription := "graph to load"
+	graphDescription := "graph or .pf source to load"
 	requiredGraphFlag := &cli.StringFlag{
 		Name:        graphFlagName,
 		Description: graphDescription,
@@ -106,7 +130,7 @@ func (a *App) Run(args []string) error {
 			if s == "" && a.Graph == nil {
 				return fmt.Errorf("graph flag is not provided and app has no embedded graph")
 			}
-			return a.loadGraphFromDisk(s)
+			return a.loadGraphFromDisk(s, app.Err)
 		},
 	}
 	optionalGraphFlag := &cli.StringFlag{
@@ -117,7 +141,7 @@ func (a *App) Run(args []string) error {
 				a.initGraphInstance()
 				return nil
 			}
-			return a.loadGraphFromDisk(s)
+			return a.loadGraphFromDisk(s, r.Err)
 		},
 	}
 
@@ -196,6 +220,37 @@ func (a *App) Run(args []string) error {
 					out = f
 				}
 				_, err = out.Write(data)
+				return err
+			},
+		},
+		{
+			Name:        "Compile",
+			Description: "Compile .pf source into a graph",
+			Aliases:     []string{"compile"},
+			Flags: []cli.Flag{
+				&cli.StringFlag{
+					Name:        "source",
+					Description: "path to the .pf file to compile",
+					Required:    true,
+				},
+				&cli.StringFlag{
+					Name:        "out",
+					Description: "Optional path to file to write content to",
+				},
+			},
+			Run: func(state *cli.RunState) error {
+				compiled, err := a.buildSource(state.String("source"), state.Err)
+				if err != nil {
+					return err
+				}
+				data, err := compiled.EncodeToAppSchema()
+				if err != nil {
+					return err
+				}
+				if out := state.String("out"); out != "" {
+					return os.WriteFile(out, data, 0o644)
+				}
+				_, err = state.Out.Write(data)
 				return err
 			},
 		},
@@ -378,6 +433,9 @@ func (a *App) Run(args []string) error {
 				optionalGraphFlag,
 			},
 			Run: func(appState *cli.RunState) error {
+				if path := appState.String(graphFlagName); appState.Bool("autosave") && isSource(path) {
+					return fmt.Errorf("autosave would overwrite %s with a graph; compile it and edit the result", path)
+				}
 				webScene := room.DefaultWebScene()
 				webScene.XrEnabled = appState.Bool("xr")
 

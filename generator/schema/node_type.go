@@ -6,6 +6,7 @@ type NodeTypeOutput struct {
 	Type        string `json:"type"`
 	Description string `json:"description,omitempty"`
 	Dynamic     bool   `json:"dynamic,omitempty"`
+	Lifts       bool   `json:"lifts,omitempty"`
 }
 
 type NodeTypeInput struct {

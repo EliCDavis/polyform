@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/EliCDavis/polyform/generator"
@@ -12,8 +14,10 @@ import (
 	"github.com/EliCDavis/polyform/generator/manifest/basics"
 	"github.com/EliCDavis/polyform/generator/parameter"
 	"github.com/EliCDavis/polyform/generator/persistence"
+	"github.com/EliCDavis/polyform/generator/variable/variabletypes"
 	"github.com/EliCDavis/polyform/nodes"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func buildTextArifact(p *parameter.String) nodes.Output[manifest.Manifest] {
@@ -345,6 +349,8 @@ AUTHORS:
 COMMANDS:
     New: new 
         Create a new graph
+    Compile: compile 
+        Compile .pf source into a graph
     Generate: generate gen 
         Runs all producers the graph has defined and saves it to the file system
     Sweep: sweep 
@@ -370,4 +376,75 @@ COMMANDS:
     Help: help h 
         
     `, string(contents))
+}
+
+func TestAppCommand_Compile(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "note.pf")
+	require.NoError(t, os.WriteFile(source, []byte(`// Name: Note
+
+unused := "nope"
+out := Producer(Name: "note", Manifest: basics.Text(In: "yee"))
+`), 0o644))
+	compiled, warnings := &bytes.Buffer{}, &bytes.Buffer{}
+
+	compiler := generator.App{Out: compiled, Err: warnings, VariableFactory: variabletypes.New}
+	require.NoError(t, compiler.Run([]string{"polyform", "compile", "--source", source}))
+	assert.Equal(t, "3:1: unused feeds no producer, so no node was created for it\n", warnings.String())
+
+	zipped := &bytes.Buffer{}
+	app := generator.App{Out: zipped, VariableFactory: variabletypes.New}
+	require.NoError(t, app.ApplySchema(compiled.Bytes()))
+	require.NoError(t, app.Run([]string{"polyform", "zip"}))
+
+	r, err := zip.NewReader(bytes.NewReader(zipped.Bytes()), int64(zipped.Len()))
+	require.NoError(t, err)
+	require.Len(t, r.File, 1)
+	assert.Equal(t, "note/text.txt", r.File[0].Name)
+}
+
+func TestAppCommand_CompileWritesToAFileAndReportsSourceErrors(t *testing.T) {
+	dir := t.TempDir()
+	source, out := filepath.Join(dir, "note.pf"), filepath.Join(dir, "note.json")
+	require.NoError(t, os.WriteFile(source, []byte(`out := Producer(Name: "note", Manifest: basics.Text(In: "yee"))`), 0o644))
+
+	app := generator.App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, VariableFactory: variabletypes.New}
+	require.NoError(t, app.Run([]string{"polyform", "compile", "--source", source, "--out", out}))
+	written, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.NoError(t, (&generator.App{VariableFactory: variabletypes.New}).ApplySchema(written))
+
+	require.NoError(t, os.WriteFile(source, []byte(`out := Producer(Name: "note", Manifest: basics.Text(In: missing))`), 0o644))
+	err = app.Run([]string{"polyform", "compile", "--source", source})
+	assert.EqualError(t, err, "1:57: missing is not declared")
+}
+
+func TestGraphFlagTakesSource(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "note.pf")
+	require.NoError(t, os.WriteFile(source, []byte(`unused := "nope"
+out := Producer(Name: "note", Manifest: basics.Text(In: "yee"))
+`), 0o644))
+	zipped, warnings := &bytes.Buffer{}, &bytes.Buffer{}
+
+	app := generator.App{Out: zipped, Err: warnings, VariableFactory: variabletypes.New}
+	require.NoError(t, app.Run([]string{"polyform", "zip", "--graph", source}))
+	assert.Equal(t, "1:1: unused feeds no producer, so no node was created for it\n", warnings.String())
+
+	r, err := zip.NewReader(bytes.NewReader(zipped.Bytes()), int64(zipped.Len()))
+	require.NoError(t, err)
+	require.Len(t, r.File, 1)
+	assert.Equal(t, "note/text.txt", r.File[0].Name)
+}
+
+func TestEditRefusesToAutosaveOverSource(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "note.pf")
+	contents := []byte(`out := Producer(Name: "note", Manifest: basics.Text(In: "yee"))`)
+	require.NoError(t, os.WriteFile(source, contents, 0o644))
+
+	app := generator.App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, VariableFactory: variabletypes.New}
+	err := app.Run([]string{"polyform", "edit", "--graph", source, "--autosave", "--launch-browser=false", "--port", "0"})
+	assert.ErrorContains(t, err, "autosave")
+
+	kept, err := os.ReadFile(source)
+	require.NoError(t, err)
+	assert.Equal(t, contents, kept)
 }
