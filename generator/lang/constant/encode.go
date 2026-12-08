@@ -82,9 +82,6 @@ func Encode(t catalog.Type, v Value) (json.RawMessage, error) {
 	if v.Kind != Member {
 		return nil, errors.New("takes no literal of this kind")
 	}
-	if enum, ok := strings.CutPrefix(string(t), catalog.GraphEnum); ok && v.Enum != enum {
-		return nil, fmt.Errorf("needs a %s member, not %s", enum, v.Enum)
-	}
 	return json.Marshal(v.Text)
 }
 

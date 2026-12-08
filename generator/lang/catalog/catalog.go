@@ -226,6 +226,20 @@ func (c *Catalog) GoEnum(t Type) ([]string, bool) {
 	return members, ok
 }
 
+// GoEnumsNamed also takes an enum's name without its package, which several enums may share.
+func (c *Catalog) GoEnumsNamed(name string) []Type {
+	if _, ok := c.GoEnum(Type(name)); ok {
+		return []Type{Type(name)}
+	}
+	var named []Type
+	for _, enum := range slices.Sorted(maps.Keys(c.enums)) {
+		if strings.HasSuffix(string(enum), "."+name) {
+			named = append(named, enum)
+		}
+	}
+	return named
+}
+
 func (c *Catalog) Suggest(name string) []string {
 	pkg, typeName, _ := strings.Cut(name, ".")
 	var out []string

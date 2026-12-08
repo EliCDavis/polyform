@@ -85,12 +85,12 @@ func Load(instance *graph.Instance, result Result) error {
 	return nil
 }
 
-var quotedNode = regexp.MustCompile(`node "([^"]+)"`)
+var namedNode = regexp.MustCompile(`node "?([\pL\pN_-]+)`)
 
 func (r Result) locate(message string) string {
 	var at []string
 	seen := map[string]bool{}
-	for _, match := range quotedNode.FindAllStringSubmatch(message, -1) {
+	for _, match := range namedNode.FindAllStringSubmatch(message, -1) {
 		id := match[1]
 		if pos, ok := r.Positions[id]; ok && !seen[id] {
 			at = append(at, fmt.Sprintf("%s is at %s", id, pos))

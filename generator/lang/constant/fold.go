@@ -124,6 +124,8 @@ func arithmetic(v *syntax.Binary, x, y Value, env Environment) (Value, bool) {
 			return IntAt(v.Position, x.Int-y.Int), true
 		case syntax.Multiply:
 			return IntAt(v.Position, x.Int*y.Int), true
+		case syntax.Divide:
+			return IntAt(v.Position, x.Int/y.Int), true
 		case syntax.Modulo:
 			remainder := x.Int % y.Int
 			if remainder != 0 && (remainder < 0) != (y.Int < 0) {

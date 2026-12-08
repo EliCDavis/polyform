@@ -30,7 +30,7 @@ func (l *lowerer) bind(sym *symbol) {
 		return
 	}
 	if value, ok := l.constant(sym.scope, sym.expression); ok {
-		if value.Kind == constant.Member && !l.checkMember(value) {
+		if !l.checkMembers(sym.scope, sym.expression) {
 			panic(bailout{})
 		}
 		l.bindConstant(sym, value)
@@ -49,7 +49,6 @@ func (l *lowerer) bind(sym *symbol) {
 	sym.kind, sym.alias = aliasSymbol, *op.wire
 }
 
-// adopt gives the binding's name to the anonymous node its expression made.
 func (l *lowerer) adopt(sym *symbol, w *wire) {
 	node := w.source
 	if node == nil || node.kind != nodeSymbol || node.scope != sym.scope || node.id != w.node || !strings.HasPrefix(node.id, anonymousPrefix) {
@@ -93,18 +92,25 @@ func (l *lowerer) lookup(s *scope, name string, pos syntax.Position) (sym *symbo
 	if sym, ok := s.symbols[name]; ok {
 		return sym, true
 	}
+	if s.rootCopies != nil {
+		return l.lookup(s.rootCopies, name, pos)
+	}
 	outer, ok := l.root.symbols[name]
 	if s == l.root || !ok {
 		return nil, false
 	}
 	l.resolve(outer)
 
-	copied := &symbol{scope: s, id: name, name: name, position: pos, description: outer.description}
+	id := name
+	if _, hidden := s.locals[name]; hidden {
+		id = l.nextID()
+	}
+	copied := &symbol{scope: s, id: id, name: name, position: pos, description: outer.description}
 	switch {
 	case outer.kind == constantSymbol:
 		l.root.used[name] = true
 		l.bindConstant(copied, outer.value)
-	case outer.kind == aliasSymbol && l.readsOnlyConstants(outer.expression, map[string]bool{name: true}):
+	case outer.kind == aliasSymbol && l.isRootConstant(name, map[string]bool{}):
 		l.root.used[name] = true
 		copied.expression, copied.expected = outer.expression, outer.expected
 		s.symbols[name] = copied
@@ -112,7 +118,7 @@ func (l *lowerer) lookup(s *scope, name string, pos syntax.Position) (sym *symbo
 	case outer.kind == variableSymbol:
 		copied.description = ""
 		copied.kind, copied.target = variableReadSymbol, outer
-		s.nodes[name] = copied
+		s.nodes[id] = copied
 		l.warn(pos, "graph %s reads variable %s directly; take it as a parameter so the graph stays reusable", s.id, name)
 	default:
 		l.fail(pos, "graph %s cannot see %s; only constants are shared, so pass it in as a parameter", s.id, name)
@@ -121,10 +127,26 @@ func (l *lowerer) lookup(s *scope, name string, pos syntax.Position) (sym *symbo
 	return copied, true
 }
 
-func (l *lowerer) readsOnlyConstants(e syntax.Expression, visiting map[string]bool) bool {
+func (l *lowerer) isRootConstant(name string, visiting map[string]bool) bool {
+	sym, ok := l.root.symbols[name]
+	if !ok || visiting[name] {
+		return false
+	}
+	l.resolve(sym)
+	if sym.kind == constantSymbol {
+		return true
+	}
+	visiting[name] = true
+	defer delete(visiting, name)
+	return sym.kind == aliasSymbol && l.readsOnlyConstants(sym.expression, func(read string) bool {
+		return l.isRootConstant(read, visiting)
+	})
+}
+
+func (l *lowerer) readsOnlyConstants(e syntax.Expression, isConstant func(name string) bool) bool {
 	all := func(expressions ...syntax.Expression) bool {
 		for _, e := range expressions {
-			if e != nil && !l.readsOnlyConstants(e, visiting) {
+			if e != nil && !l.readsOnlyConstants(e, isConstant) {
 				return false
 			}
 		}
@@ -134,17 +156,7 @@ func (l *lowerer) readsOnlyConstants(e syntax.Expression, visiting map[string]bo
 	case *syntax.IntLiteral, *syntax.FloatLiteral, *syntax.StringLiteral, *syntax.ColorLiteral, *syntax.BoolLiteral:
 		return true
 	case *syntax.Identifier:
-		sym, ok := l.root.symbols[v.Name]
-		if !ok || visiting[v.Name] {
-			return false
-		}
-		l.resolve(sym)
-		if sym.kind == constantSymbol {
-			return true
-		}
-		visiting[v.Name] = true
-		defer delete(visiting, v.Name)
-		return sym.kind == aliasSymbol && l.readsOnlyConstants(sym.expression, visiting)
+		return isConstant(v.Name)
 	case *syntax.Selector:
 		if member, ok := l.constant(l.root, v); ok && l.enumOf(member) != "" {
 			return true

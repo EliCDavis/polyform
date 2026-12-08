@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/EliCDavis/polyform/generator/lang/catalog"
+	"github.com/EliCDavis/polyform/generator/lang/constant"
 	"github.com/EliCDavis/polyform/generator/lang/ir"
 	"github.com/EliCDavis/polyform/generator/lang/syntax"
 )
@@ -62,21 +63,18 @@ func (l *lowerer) lowerAll(s *scope, expressions []syntax.Expression, expected c
 
 func (l *lowerer) selector(s *scope, v *syntax.Selector) operand {
 	switch target := v.Target.(type) {
-	case *syntax.Selector:
-		if member, ok := l.constant(s, v); ok {
-			return constantOf(member)
-		}
 	case *syntax.Identifier:
 		if sym, declared := l.lookup(s, target.Name, target.Position); declared {
 			return l.namedOutput(v, sym)
 		}
-		member, _ := l.constant(s, v)
-		if !l.checkMember(member) {
+	case *syntax.Call:
+		return l.namedOutput(v, l.inlineCall(s, target))
+	}
+	if member, ok := l.constant(s, v); ok {
+		if !l.checkMembers(s, v) {
 			panic(bailout{})
 		}
 		return constantOf(member)
-	case *syntax.Call:
-		return l.namedOutput(v, l.inlineCall(s, target))
 	}
 	whole := l.lower(s, v.Target, "")
 	if whole.wire == nil {
@@ -221,8 +219,18 @@ func (l *lowerer) listOf(s *scope, pos syntax.Position, elements []operand, expe
 	if elementType == "" {
 		elementType = wireType(elements...)
 	}
+	for _, element := range elements {
+		if elementType == "" && element.constant != nil && element.constant.Kind == constant.Member {
+			elementType = l.enumOf(*element.constant)
+		}
+	}
 	ports := make([]string, len(elements))
 	for i := range elements {
+		if held := elements[i].constant; held != nil && elementType != "" {
+			if _, err := l.encodeValue(elementType, *held); err != nil {
+				l.fail(held.Position, "list item %d (%s) %v", i, elementType.Describe(), err)
+			}
+		}
 		elements[i] = l.hold(s, elements[i], elementType)
 		ports[i] = fmt.Sprintf("Elements.%d", i)
 	}

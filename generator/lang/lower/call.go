@@ -102,7 +102,9 @@ func (l *lowerer) wireArguments(sym *symbol, name string, call *syntax.Call) {
 		if input.Dynamic && !input.Variadic {
 			// A constant on a dynamic port takes the type the wired arguments settle.
 			if value, isConstant := l.constant(sym.scope, argument.Value); isConstant {
-				constants = append(constants, deferred{argument, port, value})
+				if l.checkMembers(sym.scope, argument.Value) {
+					constants = append(constants, deferred{argument, port, value})
+				}
 				continue
 			}
 		}
@@ -178,12 +180,20 @@ func (l *lowerer) wire(sym *symbol, nodeName, port string, argument syntax.Argum
 		op = l.anonymousConstant(sym.scope, *op.constant, input.ListConstant)
 	}
 	if op.constant != nil {
-		data, err := constant.Encode(expected, *op.constant)
+		data, err := l.encodeValue(expected, *op.constant)
 		if err != nil {
 			l.fail(argument.Value.Start(), "%s (%s) %v", label, expected, err)
 		}
 		sym.node.SetLiteral(port, data)
 		return
+	}
+	if held := op.wire.source; held != nil && !input.Dynamic {
+		if held.kind == variableReadSymbol {
+			held = held.target
+		}
+		if err := l.memberFits(input.Type, held.value); err != nil {
+			l.fail(argument.Value.Start(), "%s (%s) %v", label, input.Type, err)
+		}
 	}
 	takesOne := !input.Type.IsList() && !input.Dynamic && !input.Lifts && input.Type != catalog.Any && input.Type != ""
 	if op.wire.typ.IsList() && takesOne {
@@ -288,7 +298,7 @@ func (l *lowerer) synthesize(s *scope, pos syntax.Position, call nodeCall, expec
 				held = held.ListOf()
 			}
 			if !input.Variadic && !held.IsList() {
-				data, err := constant.Encode(held, *argument.constant)
+				data, err := l.encodeValue(held, *argument.constant)
 				if err != nil {
 					l.fail(argument.constant.Position, "%s %s (%s) %v", call.name, portName, held, err)
 				}

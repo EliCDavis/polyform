@@ -2,7 +2,6 @@ package lower
 
 import (
 	"github.com/EliCDavis/polyform/generator/lang/catalog"
-	"github.com/EliCDavis/polyform/generator/lang/constant"
 	"github.com/EliCDavis/polyform/generator/lang/ir"
 	"github.com/EliCDavis/polyform/generator/lang/syntax"
 )
@@ -27,6 +26,7 @@ func (l *lowerer) lowerGraph(name string) {
 	}
 	graph := l.graphs[name]
 	s := newScope(name, graph)
+	s.rootCopies = &scope{id: name, graph: graph, symbols: make(map[string]*symbol), nodes: s.nodes, used: s.used, locals: s.symbols}
 	l.scopes[name] = s
 	l.lowering[name] = true
 	defer delete(l.lowering, name)
@@ -42,9 +42,11 @@ func (l *lowerer) lowerGraph(name string) {
 		return true
 	}
 
+	var parameters []*syntax.Parameter
 	for i := range graph.Parameters {
 		if parameter := &graph.Parameters[i]; declare(parameter.Name, parameter.Position) {
 			l.declareParameter(s, parameter)
+			parameters = append(parameters, parameter)
 		}
 	}
 	isResult := make(map[string]bool)
@@ -79,6 +81,10 @@ func (l *lowerer) lowerGraph(name string) {
 			s.symbols[result.Name] = &symbol{scope: s, id: l.nextID(), name: result.Name, position: assign.Position, expression: assign.Value, expected: expected}
 		}
 	}
+	// Defaults wait for every name: a derived constant is copied in under an id none of them hold.
+	for _, parameter := range parameters {
+		l.defaultParameter(s, parameter)
+	}
 	for _, binding := range s.order {
 		l.resolve(s.symbols[binding])
 	}
@@ -105,7 +111,7 @@ func (l *lowerer) lowerGraph(name string) {
 				position: assign.Position,
 				node:     &ir.Node{Kind: ir.Result, Name: result.Name, PortType: registered},
 			}
-			out.node.Connect(valuePort, ir.Ref{Node: value.wire.node, Port: value.wire.port})
+			l.connect(out, valuePort, *value.wire, catalog.InputOf(typ))
 			s.nodes[result.Name] = out
 			s.roots = append(s.roots, result.Name)
 		})
@@ -128,24 +134,34 @@ func (l *lowerer) declareParameter(s *scope, parameter *syntax.Parameter) {
 	}
 	s.symbols[parameter.Name] = sym
 	s.nodes[parameter.Name] = sym
-	if parameter.Default == nil {
+}
+
+func (l *lowerer) defaultParameter(s *scope, parameter *syntax.Parameter) {
+	if parameter.Default == nil || !l.checkMembers(s, parameter.Default) {
 		return
 	}
+	sym := s.symbols[parameter.Name]
+	typ := sym.valueType
 
 	value, isConstant := l.fold(s, parameter.Default)
+	derived := false
 	if shared, ok := parameter.Default.(*syntax.Identifier); ok && l.root.symbols[shared.Name] != nil {
 		outer := l.root.symbols[shared.Name]
 		l.resolve(outer)
-		if outer.kind != constantSymbol {
+		switch {
+		case outer.kind == constantSymbol:
+			l.root.used[shared.Name] = true
+			value, isConstant = outer.value, true
+		case l.isRootConstant(shared.Name, map[string]bool{}):
+			derived = true
+		default:
 			l.report(shared.Position, "the default for %s must be a constant, and %s is not one", parameter.Name, shared.Name)
 			return
 		}
-		l.root.used[shared.Name] = true
-		value, isConstant = outer.value, true
 	}
 
-	if !typ.IsList() {
-		data, err := constant.Encode(typ.Constant(), value)
+	if !typ.IsList() && !derived {
+		data, err := l.encodeValue(typ.Constant(), value)
 		if err != nil {
 			l.report(parameter.Default.Start(), "default for %s (%s) %v", parameter.Name, parameter.Type, err)
 			return
@@ -157,6 +173,8 @@ func (l *lowerer) declareParameter(s *scope, parameter *syntax.Parameter) {
 		var held operand
 		if _, isList := parameter.Default.(*syntax.List); isConstant {
 			held = l.anonymousConstant(s, value, typ)
+		} else if derived {
+			held = l.lower(s.rootCopies, parameter.Default, typ)
 		} else if isList {
 			held = l.lower(s, parameter.Default, typ)
 		} else {

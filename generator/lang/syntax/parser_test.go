@@ -271,11 +271,14 @@ func TestParseErrors(t *testing.T) {
 		"x := a[]":                       "1:8: expected a value, found ']'",
 		"graph G() (Out float64 = 1) {}": "1:24: results have no default values",
 		"//pf:embed a.png\ngraph G() {}": "1:1: //pf:embed must sit directly above a binding",
-		"//pf:bake a.png\nx := 1":        "1:1: unknown directive //pf:bake",
-		"enum E { A, A }":                "1:13: enum E lists A twice",
-		"x := {a: 1, a: 2}":              "1:13: map key a is given twice",
-		"x := a[]()":                     "1:8: empty type argument list",
-		"x := $":                         "1:6: unexpected character '$'",
+		"//pf:embed a.png\n\nx := parameter.Image()":   "1:1: //pf:embed must sit directly above a binding",
+		"x := 1\n//pf:embed a.png":                     "2:1: //pf:embed must sit directly above a binding",
+		"graph G() {\n\tx := 1\n\t//pf:embed a.png\n}": "3:2: //pf:embed must sit directly above a binding",
+		"//pf:bake a.png\nx := 1":                      "1:1: unknown directive //pf:bake",
+		"enum E { A, A }":                              "1:13: enum E lists A twice",
+		"x := {a: 1, a: 2}":                            "1:13: map key a is given twice",
+		"x := a[]()":                                   "1:8: empty type argument list",
+		"x := $":                                       "1:6: unexpected character '$'",
 	}
 	for src, want := range tests {
 		t.Run(src, func(t *testing.T) {

@@ -225,8 +225,8 @@ var vectorFunctions = map[string]vectorFunction{
 	"distance":  {arity: 2, call: nodeCall{name: "Distance[float64]", ports: ab}},
 }
 
-// A function's arity is the number of arguments it takes; 0 takes one or more.
 type numberFunction struct {
+	// 0 takes one or more.
 	arity   int
 	call    nodeCall
 	generic bool

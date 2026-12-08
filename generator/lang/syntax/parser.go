@@ -114,6 +114,7 @@ func (p *parser) leadingComments() (doc string, embed *token) {
 				if !p.seenDeclaration && p.header == nil && len(l.doc) > 0 {
 					p.header = parseHeader(l.doc)
 				}
+				p.misplacedEmbed(l.embed)
 				l = leading{}
 			}
 			blank = true
@@ -204,6 +205,7 @@ func (p *parser) parseFile() *File {
 	for {
 		doc, embed := p.leadingComments()
 		if p.at(tokenEndOfFile) {
+			p.misplacedEmbed(embed)
 			break
 		}
 		if !p.recovered(func() { p.parseDeclaration(file, doc, embed) }) {
@@ -295,6 +297,7 @@ func (p *parser) parseGraph(doc string) *Graph {
 	for {
 		doc, embed := p.leadingComments()
 		if p.at(tokenRightBrace) {
+			p.misplacedEmbed(embed)
 			p.next()
 			break
 		}

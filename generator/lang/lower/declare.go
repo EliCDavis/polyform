@@ -40,20 +40,43 @@ func (l *lowerer) importFiles(file *syntax.File, from string) {
 	}
 }
 
+func (l *lowerer) declareShared(bindings []*syntax.Binding) {
+	values := make(map[string]syntax.Expression, len(bindings))
+	for _, binding := range bindings {
+		values[binding.Name] = binding.Value
+	}
+	visiting := make(map[string]bool)
+	var shared func(name string) bool
+	shared = func(name string) bool {
+		value, local := values[name]
+		if !local {
+			return l.root.symbols[name] != nil
+		}
+		if visiting[name] {
+			return false
+		}
+		visiting[name] = true
+		defer delete(visiting, name)
+		return l.readsOnlyConstants(value, shared)
+	}
+	for _, binding := range bindings {
+		if !shared(binding.Name) {
+			l.warn(binding.Position, "%s is ignored: an imported file shares its graphs, enums and constants, nothing else", binding.Name)
+		} else if l.declareBinding(l.root, binding) != nil {
+			l.root.used[binding.Name] = true
+		}
+	}
+}
+
 func (l *lowerer) declare(file *syntax.File, isRoot bool) {
+	var imported []*syntax.Binding
 	for _, declaration := range file.Declarations {
 		switch d := declaration.(type) {
 		case *syntax.Binding:
 			if isRoot {
 				l.declareBinding(l.root, d)
-				continue
-			}
-			if _, shared := l.constant(l.root, d.Value); !shared {
-				l.warn(d.Position, "%s is ignored: an imported file shares its graphs, enums and constants, nothing else", d.Name)
-				continue
-			}
-			if l.declareBinding(l.root, d) != nil {
-				l.root.used[d.Name] = true
+			} else {
+				imported = append(imported, d)
 			}
 		case *syntax.Graph:
 			l.checkNotReserved(d.Name, d.Position)
@@ -75,6 +98,7 @@ func (l *lowerer) declare(file *syntax.File, isRoot bool) {
 			}
 		}
 	}
+	l.declareShared(imported)
 }
 
 func (l *lowerer) checkNotReserved(name string, pos syntax.Position) {

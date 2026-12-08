@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/EliCDavis/polyform/generator/lang/catalog"
-	"github.com/EliCDavis/polyform/generator/lang/constant"
 	"github.com/EliCDavis/polyform/generator/lang/ir"
 	"github.com/EliCDavis/polyform/generator/lang/syntax"
 )
@@ -125,6 +124,10 @@ func (l *lowerer) declareProject(sym *symbol, call *syntax.Call) bool {
 	if !ok {
 		return true
 	}
+	if given.text("Name") == "" {
+		l.report(given["Name"].Value.Start(), "%s needs a non-empty Name", what)
+		return true
+	}
 	sym.given, sym.label = given, given.text("Name")
 	switch sym.kind {
 	case variableSymbol:
@@ -137,7 +140,6 @@ func (l *lowerer) declareProject(sym *symbol, call *syntax.Call) bool {
 	return true
 }
 
-// declared lists the top-level declarations of a kind whose arguments were well formed.
 func (l *lowerer) declared(kind symbolKind) []*symbol {
 	var symbols []*symbol
 	for _, name := range l.root.order {
@@ -181,7 +183,7 @@ func (l *lowerer) declareVariable(sym *symbol) {
 		l.report(sym.given["Value"].Position, "Variable %q needs a literal Value", sym.label)
 		return
 	}
-	if value.Kind != constant.Member || l.checkMember(value) {
+	if l.checkMembers(l.root, sym.given["Value"].Value) {
 		sym.value = value
 	}
 }
@@ -212,9 +214,6 @@ func (l *lowerer) declareVariableGroup(sym *symbol) {
 
 func (l *lowerer) assignVariablePaths() {
 	for _, sym := range l.declared(variableSymbol) {
-		if sym.label == "" {
-			continue
-		}
 		path := sym.label
 		visited := map[*symbol]bool{sym: true}
 		group := sym.parent
@@ -270,12 +269,9 @@ func (l *lowerer) declareProfiles() {
 				if variable == nil {
 					continue
 				}
-				encoded, err := l.encode(variable.valueType, entry.Value)
-				if err != nil {
-					l.report(entry.Value.Start(), "%s (%s) %v", entry.Key, variable.valueType, err)
-					continue
+				if encoded, ok := l.encode(entry.Value.Start(), entry.Key, variable.valueType, entry.Value); ok {
+					values[variable.variablePath] = encoded
 				}
-				values[variable.variablePath] = encoded
 			}
 		}
 		l.program.Profiles = append(l.program.Profiles, ir.Profile{Name: sym.label, Values: values})
@@ -342,11 +338,8 @@ func (l *lowerer) dimension(call *syntax.Call) (ir.Dimension, bool) {
 		return ir.Dimension{}, false
 	}
 	encode := func(name string, typ catalog.Type) json.RawMessage {
-		data, err := l.encode(typ, given[name].Value)
-		if err != nil {
-			l.report(given[name].Position, "%s %s (%s) %v", kind, name, typ, err)
-			complete = false
-		}
+		data, ok := l.encode(given[name].Position, kind+" "+name, typ, given[name].Value)
+		complete = complete && ok
 		return data
 	}
 

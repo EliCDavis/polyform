@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -117,6 +118,9 @@ type scope struct {
 	roots   []string
 	// used names are spared the warning that they feed nothing.
 	used map[string]bool
+	// rootCopies shares this graph's nodes; a copy whose name is in its locals takes an anonymous id.
+	rootCopies *scope
+	locals     map[string]*symbol
 }
 
 func newScope(id string, graph *syntax.Graph) *scope {
@@ -168,6 +172,9 @@ func Program(file *syntax.File, nodes *catalog.Catalog, options Options) (*ir.Pr
 		l.options.ReadFile = os.ReadFile
 	}
 
+	if options.Path != "" {
+		l.imported[filepath.Clean(options.Path)] = true
+	}
 	l.importFiles(file, options.Path)
 	l.declare(file, true)
 
@@ -204,7 +211,6 @@ func (l *lowerer) warn(pos syntax.Position, format string, args ...any) {
 
 type bailout struct{}
 
-// fail reports an error and abandons the work in progress back to the nearest attempt.
 func (l *lowerer) fail(pos syntax.Position, format string, args ...any) {
 	l.report(pos, format, args...)
 	panic(bailout{})
@@ -251,7 +257,7 @@ func (l *lowerer) finish() {
 	}
 }
 
-func (l *lowerer) prune(s *scope) ir.Graph {
+func (s *scope) reachable() map[string]bool {
 	reachable := make(map[string]bool)
 	var visit func(id string)
 	visit = func(id string) {
@@ -273,7 +279,11 @@ func (l *lowerer) prune(s *scope) ir.Graph {
 			visit(id)
 		}
 	}
+	return reachable
+}
 
+func (l *lowerer) prune(s *scope) ir.Graph {
+	reachable := s.reachable()
 	graph := ir.Graph{Name: s.id}
 	unread := "feeds no producer"
 	if s.graph != nil {
