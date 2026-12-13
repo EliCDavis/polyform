@@ -164,8 +164,8 @@ func TestRenameBoundaryPortBatchLetsNamesTradePlaces(t *testing.T) {
 
 	child, err := inst.SubGraphInstance("scaled")
 	require.NoError(t, err)
-	assert.Equal(t, "Scale", child.Node(made.Inputs["Base"]).(*subgraph.InputNode).PortName)
-	assert.Equal(t, "Base", child.Node(made.Inputs["Scale"]).(*subgraph.InputNode).PortName)
+	assert.Equal(t, "Scale", child.Node(made.Inputs["Base"]).(*subgraph.InputNode).PortName())
+	assert.Equal(t, "Base", child.Node(made.Inputs["Scale"]).(*subgraph.InputNode).PortName())
 }
 
 func TestRenameBoundaryPortBatchFailsAsAWhole(t *testing.T) {
@@ -184,5 +184,5 @@ func TestRenameBoundaryPortBatchFailsAsAWhole(t *testing.T) {
 
 	child, err := inst.SubGraphInstance("scaled")
 	require.NoError(t, err)
-	assert.Equal(t, "Base", child.Node(made.Inputs["Base"]).(*subgraph.InputNode).PortName)
+	assert.Equal(t, "Base", child.Node(made.Inputs["Base"]).(*subgraph.InputNode).PortName())
 }

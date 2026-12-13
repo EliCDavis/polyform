@@ -154,12 +154,10 @@ with others).
 
 ## Unioning many primitives at once
 
-Grouping fields into sub-clusters by region before a final union is
-still often worth doing for a different reason: it lets each region use
-a blend `Radius` appropriate to its own scale — a large region wants a
-wider blend than a small one — rather than one compromise value for the
-whole body. That's an organizational choice for blend quality, not a
-workaround for a bug.
+Group fields into sub-clusters by region before a final union when the
+regions differ in scale: each cluster gets a blend `Radius` appropriate
+to its own scale — a large region wants a wider blend than a small one —
+rather than one compromise value for the whole body.
 
 A mass that should read as one continuous volume is a row of fat
 primitives whose cross-sections *agree* where they overlap: three
@@ -319,8 +317,7 @@ them.
 ## Ask the question in the form that answers it
 
 A render is the only way to judge *form*, and it is the worst way to
-answer anything factual. Two failures cost real time on every build so
-far, and neither is something a picture shows well:
+answer anything factual. Two failures a picture shows badly:
 
 - **a part that isn't there.** Nothing looks like nothing, and among
   fifteen parts that did appear, one that didn't is easy to miss.
@@ -517,8 +514,8 @@ come from a second, color-only field:
 3. `SmoothUnionColoredNode(Fields: [base, markings...], Radius: r)`, then
    `ApplyColorFieldNode(Mesh: <the smoothed mesh>, Field: that union)` in
    place of the gradient subgraph. `Radius` is the fade width at each
-   blob's edge (0.02 on a ~0.4-unit model gave soft-but-clear edges; 0.03
-   was mushy).
+   blob's edge: about 5% of the model's size is soft but clear, and
+   much above that is mushy.
 
 Two rules of that blend to know before placing blobs. **Deepest wins**:
 the color comes from the field the vertex is *most inside*, so a small

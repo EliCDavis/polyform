@@ -80,7 +80,7 @@ on every segment at once:
 ## Exact type keys, do not search for these
 
 Each `PATH` goes inside `github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/PATH]`.
-Confirmed against the registry; use them directly.
+Use them directly.
 
 | PATH | inputs | outputs |
 | --- | --- | --- |
@@ -125,10 +125,8 @@ combined mesh (see option 2).
 
 **How the transforms actually compose, so placement math comes out
 right**: each entry in `GpuInstances` is *multiplied onto* the
-`ModelNode`'s own `Translation`/`Rotation`/`Scale` — confirmed from the
-real glTF writer's reference implementation
-(`formats/gltf/model_trackers.go`'s instance-adding logic, which composes
-as `model.TRS.Multiply(instance)`), not used as an absolute world
+`ModelNode`'s own `Translation`/`Rotation`/`Scale`
+(`model.TRS.Multiply(instance)`), not used as an absolute world
 transform on its own. Practically: if the `ModelNode`'s own
 `Translation`/`Rotation`/`Scale` are left at identity, each instance's
 transform *is* its final world placement, which is the simplest and

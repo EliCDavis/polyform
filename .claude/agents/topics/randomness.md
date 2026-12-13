@@ -219,10 +219,7 @@ labels keeps that true if either changes.
 ## Traps
 
 - A For Each run whose per-item port is itself a list (a group's
-  transforms) is fed a list of lists. The graph handles it; the editor
-  draws the wire only as of the For Each port-type fix, so a missing
-  wire on such a port in an older editor is a drawing gap, not a broken
-  graph.
+  transforms) is fed a list of lists, which is correct.
 - `RandomNode` with nothing wired into `Distribution` errors rather than
   drawing. Wire `UniformNode` for a raw 0 to 1 value.
 - A list of the same scalar distribution on every `Compose3D` axis is

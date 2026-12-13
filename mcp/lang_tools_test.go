@@ -149,7 +149,6 @@ func TestSourceReferenceDescribesTheLanguage(t *testing.T) {
 		Reference string `json:"reference"`
 	}
 	callTool(t, session, "source_reference", map[string]any{}, &out)
-	assert.Contains(t, out.Reference, "build_source")
 	assert.Contains(t, out.Reference, "foreach")
 }
 

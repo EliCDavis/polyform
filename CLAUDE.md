@@ -11,13 +11,10 @@ you're a plain chat or a spawned subagent.
 Tool access alone gets you none of what's in that file: the world
 coordinate convention, the YAML-outline planning gate, mechanical-vs-organic
 decomposition judgment, the `start_project`/autosave crash-recovery
-workflow, `render_preview`'s actual capabilities and limits, and several
-other standing rules earned the hard way (real bugs hit and fixed during
-earlier sessions). None of it loads automatically just because the tools
+workflow, `render_preview`'s capabilities and limits, and the other
+standing rules. None of it loads automatically just because the tools
 are connected — it's a subagent definition, only injected into context
 when spawned via the `Agent` tool with `subagent_type: polyform-orchestrator`.
-A plain chat reaching for these tools directly starts with zero of that
-context unless it reads the file itself.
 
 For building or editing an actual 3D model/scene, prefer spawning the
 `polyform-orchestrator` (or `polyform-part-builder` for a single
@@ -33,10 +30,9 @@ When the work is iterative — "do N iterations", review/critique rounds,
 "keep refining" — spawn the orchestrator once, then deliver each round's
 feedback to that same agent ID with `SendMessage`. Never spawn a fresh
 orchestrator per round. A fresh spawn re-reads the full agent definition,
-reloads and re-learns the graph (~250k tokens and ~12 minutes per round
-measured), and forgets everything the previous round discovered — tool
-limitations, workarounds, what was tried — so it re-pays for those
-mistakes. Spawn a new one only if the existing agent is unrecoverable or
+reloads and re-learns the graph, and forgets everything the previous
+round discovered — tool limitations, workarounds, what was tried. Spawn
+a new one only if the existing agent is unrecoverable or
 the user asks for a clean start.
 
 A spawned subagent can't reach `SendUserFile`, so the orchestrator lists

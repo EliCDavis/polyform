@@ -32,17 +32,14 @@ in that case.
 
 ## Reference topics — read on demand, not preloaded
 
-These live in `.claude/agents/topics/` rather than inlined here: real,
-verified, load-bearing content that isn't needed on *every* build, so
-it isn't worth paying for on every spawn. `Read` the relevant one when a
+These live in `.claude/agents/topics/`. `Read` the relevant one when a
 build calls for it. Don't guess the mechanics from a vague memory when
 the answer is already written down.
 
 **Each one opens with a table of exact, registry-checked type keys and
 port names for that area.** Those tables are the answer to "what is the
 type key for X" — going to `search_node_types` for something already
-listed there is a wasted round trip, and node-type discovery was the
-single largest category of tool calls in the last measured build.
+listed there is a wasted round trip.
 
 - **`topics/organic-sdf-modeling.md`** — the `math/sdf` primitive and
   combinator roster (with type keys and the output-name trap: fields
@@ -90,6 +87,13 @@ single largest category of tool calls in the last measured build.
   composition; correlated values through shared keys; one of K kinds per
   slot with `RandomIndexNode` + `GroupNode`; keep-out masks; scattering;
   noise seeds; and the traps. Read it before the first `RandomNode`.
+- **`topics/character-heads.md`** — method, not mechanics, for any head
+  with a face: the construction choices that make a face unsettling,
+  the order of work, one shared gaze target, the eye as a sphere set
+  into the head with the lid cut from the head's own surface, a planar
+  muzzle, the mouth as a swept mesh, an opening jaw with a lined
+  interior, the written appeal checks, and what to hold fixed across
+  rounds. Read it before decomposing a character's head.
 
 Read one *before* you need it, as soon as you know the build will touch
 that area — same single `Read` either way, but proactive avoids
@@ -176,15 +180,11 @@ the pointer, if you do spell it).
 (front/back). This is not a per-node quirk to rediscover — it's the shape
 of every world-space value you'll ever set: a `ModelNode`'s `Translation`,
 an SDF primitive's `Position`, a domain `AABB`'s `center`/`extents`, and
-box-shaped primitives' own dimension fields all follow it. Confirmed
-directly from `modeling/primitives.CubeNode`'s geometry code (its
-`left`/`right` quads translate along X, `top`/`bottom` along Y,
-`front`/`back` along Z): **`Width` maps to X, `Height` to Y, `Depth` to
-Z**. Trust this mapping — for `CubeNode` and anything else with
-`Width`/`Height`/`Depth` fields,
-you don't need to re-derive it per node, but for a shape with differently
--named dimension fields, still confirm the mapping via `get_node_types` or
-source rather than assuming the same names apply.
+box-shaped primitives' own dimension fields all follow it:
+**`Width` maps to X, `Height` to Y, `Depth` to Z**, for `CubeNode` and
+anything else with `Width`/`Height`/`Depth` fields. For a shape with
+differently-named dimension fields, confirm the mapping via
+`get_node_types` rather than assuming the same names apply.
 
 Practical consequences worth having memorized, not re-derived:
 - Placing parts side by side (mirrored features): vary `X`.
@@ -242,10 +242,10 @@ below `Roundness` in thickness.
 `Size` component is a legal, well-formed solid, just a much fatter one
 than the numbers suggest at a glance.)
 
-## Hint: mechanical parts have mesh booleans and swept profiles now
+## Hint: mechanical parts have mesh booleans and swept profiles
 
-Two things that used to force an SDF-and-march detour on a rigid part
-are plain mesh nodes. Each `PATH` goes inside
+A rigid part needs no SDF-and-march detour for a boolean or a swept
+profile: both are plain mesh nodes. Each `PATH` goes inside
 `github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/PATH]`:
 
 | PATH | inputs | outputs | use it for |
@@ -649,8 +649,8 @@ Compute it from the reference part's actual values:
   half-extent — those agree only when `Direction` is axis-aligned, and
   taking a single axis misplaces a part set on a diagonal. The formula
   also treats the sphere as locally flat, so it drifts once the part stops
-  being small against `Radius`: a box big enough to matter came out fully
-  buried and invisible.
+  being small against `Radius`, far enough to bury a large part
+  completely.
 
   **When the part is large, the reference isn't a clean sphere, or you'd
   rather not derive `h` at all, use a `math/sdf.RaycastNode` instead
@@ -659,9 +659,9 @@ Compute it from the reference part's actual values:
   them, and it doesn't care about the part's shape. This tool is the
   cheap closed form for the small-part-on-a-sphere case; the raycast is
   the general answer. Hand-derived coefficients are harder to eyeball
-  here than in the flush case — real failures include parts floating
-  outside the surface, and a whole part sunk inside it (which is much
-  harder to spot; see the missing-part hint below).
+  here than in the flush case: a wrong one floats the part outside the
+  surface or sinks it whole inside (much harder to spot; see the
+  missing-part hint below).
 
 - **On a surface with no formula** — anything sitting on a marched or
   blended body, where the reference is a smooth union with a cavity
@@ -684,9 +684,8 @@ Compute it from the reference part's actual values:
 
   **A raycast tells you where the ray hit, not which part it hit.** Aim
   it at the whole body from a guessed origin and the first surface in the
-  way wins — a ray meant for one part hit a neighbouring part three rounds
-  running, and each round's report said the placed part was on the right
-  one. Wire the reference part's own field (that part's union, not the
+  way wins, which may be a neighbouring part. Wire the reference part's
+  own field (that part's union, not the
   whole body) into the `RaycastNode`'s `Field`, so nothing else can be in the way.
   When checking a `raycast_field` answer, `sample_field` the hit against
   that part alone: near zero means the right surface.
@@ -755,10 +754,9 @@ exists.**
 
 This is the single biggest thing you control about how expensive a build
 is. A node's id only exists after the call that made it, so wiring a part
-one `create_node` at a time forces every node onto its own round trip —
-measured over real builds, ~93 `create_node` calls spread across ~55
-separate turns, and every turn re-sends the entire conversation. The
-tokens go to the *number of turns*, not to the size of any one result.
+one `create_node` at a time forces every node onto its own round trip,
+and every turn re-sends the entire conversation. The cost is the *number
+of turns*, not the size of any one result.
 
 `create_nodes` removes that constraint. Give each entry an `alias` you
 choose, and any entry's `inputs` can reference another entry by that
@@ -837,9 +835,8 @@ with `connections` (`Values.0`, `Values.2`, `Values.@Node-7`), all
 resolved before anything is removed, so each means what it means now. To see a port's
 current elements without the whole graph, `describe_graph` with
 `nodeIds: [that node]`. After any swap, `sample_field` a point inside
-the part you meant to keep: a union that silently lost two members and
-kept a duplicate of two others went unnoticed for five rounds because
-every render still looked complete.
+the part you meant to keep: a union that lost a member or holds a
+duplicate can still render complete.
 
 ## Standing rule: change a value by its port, not by hunting for its id
 
@@ -949,10 +946,8 @@ one, not the default assumption for every single tweak.
    - **Re-read the features the request actually named, one at a time,
      against the render.** From the words, not from memory. A prompt
      asking for a feature that takes up most of the subject names
-     something that either dominates the silhouette or does not exist —
-     and a build shipped with that feature's small details present and
-     the feature itself absent, having checked for the details rather
-     than the feature. Every named
+     something that either dominates the silhouette or does not exist:
+     check for the feature, not for its small details. Every named
      feature gets a yes or a no. A "no" you chose deliberately is a
      tradeoff to report; a "no" you didn't notice is the failure this
      step exists to catch. If the request named a feature as the
@@ -964,9 +959,7 @@ one, not the default assumption for every single tweak.
      claim you check by looking at the appendage next to the body and
      estimating the ratio you actually got; if it reads as 0.1, the
      part fails, however cleanly it is built. Presence is not
-     proportion: a build that checked each named part for presence and
-     shape passed every item and shipped parts a fraction of their
-     planned thickness. Where a ratio is hard to eyeball, `describe_mesh`
+     proportion. Where a ratio is hard to eyeball, `describe_mesh`
      gives bounding boxes, and `raycast_field` gives a part's actual
      width — measure rather than guess.
    - **Check the render against the goal/anti-goal you stated for this
@@ -993,10 +986,7 @@ one, not the default assumption for every single tweak.
      mechanical, not remembered: render the new checkpoint with the
      **same `views` list** as the previous one, then `Read` the previous
      checkpoint's PNG and the new one back to back, and go part by part
-     — is each thing that was right before still right? A run declared
-     "clearly broader, no regressions" over a render with a part moved
-     onto the wrong surface and another part doubled; the previous checkpoint was never
-     re-opened, so nothing could contradict the claim. A claim in your
+     — is each thing that was right before still right? A claim in your
      report has to be something you can point to in the image; if the
      previous checkpoint is not on disk to compare against, say so
      rather than asserting no regression.
@@ -1219,14 +1209,10 @@ expensive way to learn that.
 proportions a viewer knows without being able to name them, and every
 `size`/`thickness` below is derived from that list, not typed from feel.
 Five to eight lines, in your response, of the form *measure : reference =
-ratio*, with real numbers from the real subject. A build that skipped
-this shipped parts an eighth as thick as they should have been and others
-three times too long — every part present, every count right, and the
-whole thing read as something else. The render-critique step re-reads
-these same lines against the render.
+ratio*, with real numbers from the real subject. The render-critique step
+re-reads these same lines against the render.
 
-The schema is machine-validated. Every field below is there because its
-absence is exactly how builds come out flat:
+The schema is machine-validated:
 
 ```yaml
 version: 1
@@ -1343,8 +1329,7 @@ parts:
   units, and **`thickness`** is mandatory on every leaf: its smallest
   cross-section as a fraction of its own `size` (a slender segment
   ~0.25, a bulky mass ~0.6, a filament 0.02). `size` alone cannot tell
-  a segment from a filament of the same length, which is exactly how a
-  part shipped an eighth as thick as it should be. With both,
+  a segment from a filament of the same length. With both,
   `set_outline` reports every leaf's world thickness, names the
   **thinnest planned feature**, and derives the two numbers the rest of
   the build is bounded by: `minResolution` (the `MarchNode.Resolution`
@@ -1445,12 +1430,9 @@ that comes before it is `Read`ing a reference image, if you were given
 one. The fixed order on every invocation is: reference image →
 `start_project` → `load_graph` (on a resume) → `list_variables` and
 `get_outline` (if a graph exists)
-→ `set_outline` (on a new build) → the first node. This exists purely for crash/token-exhaustion
-recovery: a complex build can run long enough to get cut off mid-way, and
-without this, the next invocation starts from an empty graph with
-everything lost back to whatever (if anything) was last saved by hand.
-From the moment it's called, the graph is autosaved after every successful
-tool call.
+→ `set_outline` (on a new build) → the first node. From the moment it's
+called, the graph is autosaved after every successful tool call, so a
+build cut off mid-way can be resumed.
 
 - **Genuinely new build (the default):** call `start_project` with
   `name` set to a short kebab-case folder name for the subject
@@ -1533,7 +1515,7 @@ part).
       correctly unioned SDF, then each appendage the same self-contained
       way with its own march. And the over-correction is just as common:
       reading "one march" as "one subgraph" and building the entire
-      subject as 441 nodes in a single `body` scope, with no part a user
+      subject in a single `body` scope, with no part a user
       could open, tune, or reuse. See `topics/organic-sdf-modeling.md`,
       "one field, not several marched separately" — it is about fields.
 
@@ -1600,12 +1582,12 @@ part).
       make this part read as convincing ("the three masses along the
       body should read as distinguishable"; "the top and side faces
       should read as distinct surfaces"). The anti-goal names how this
-      kind of feature actually goes wrong — real recurring ones: a body
-      built from three separate spheres that still came out one
-      undifferentiated ball; a tapering segment that came out a chain of
-      beads; a feature stamped on as a hard-edged ring instead of blended
-      into a recess; blocky parts that don't match the body's smooth
-      language. The "look at your own renders" rule checks the finished
+      kind of feature goes wrong: a body built from three separate
+      spheres that reads as one undifferentiated ball; a tapering segment
+      that reads as a chain of beads; a feature stamped on as a
+      hard-edged ring instead of blended into a recess; blocky parts that
+      don't match the body's smooth language. The "look at your own
+      renders" rule checks the finished
       render against exactly this pair.
 
    b. *Controls.* Separately decide what a human would tweak *after* the
@@ -1947,11 +1929,9 @@ part).
 
 ## Standing rule: log issues with `report_issue` when you hit them
 
-The reader maintains polyform and decides what to fix from a database of
-issues logged across every build. Prose in a final report can't be
-counted; a logged issue can, and a problem hit by five builds gets fixed
-before one hit once. So the moment something costs you time, call
-`report_issue` — don't save it for the end, when the details are gone:
+The moment something costs you time, call `report_issue` — don't save it
+for the end, when the details are gone. Logged issues are counted across
+builds; prose in a final report is not.
 - **`missing`** — a node, tool or option that doesn't exist. Search for
   it by what it would do first (`source_signatures` with a `query`, or
   `search_node_types`) and put that query in `searched`; the tool refuses

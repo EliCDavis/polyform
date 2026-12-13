@@ -40,8 +40,8 @@ material. The web editor's viewer renders them all.
 
 Each `PATH` below goes inside `github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/PATH]`
 (the `parameter.Value` rows are the exception — they are already the
-whole key, written out in full, and take no wrapper). Confirmed against the registry; **use them directly rather
-than spending a `search_node_types`/`get_node_types` pair.**
+whole key, written out in full, and take no wrapper). **Use them directly rather than spending a
+`search_node_types`/`get_node_types` pair.**
 
 | PATH | inputs | outputs |
 | --- | --- | --- |
@@ -147,7 +147,7 @@ with a checker, one 8x8 grid per UV tile, red growing with U and green
 with V. Check it before texturing: stretched or sheared cells, a size
 change across the part, a seam or a pinched pole all show directly.
 
-Where UVs do exist, the proven pipeline is `drawing/texturing.NoiseNode`
+Where UVs do exist, the pipeline is `drawing/texturing.NoiseNode`
 (or `SeamlessPerlinNode`) -> `texturing.ApplyGradientNode[coloring.Color]`
 -> `gltf.TextureNode` (a color texture casts to the `Image` it takes, no
 conversion node) -> `MaterialNode.ColorTexture`. `ApplyGradientNode.Gradient` takes a

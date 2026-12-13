@@ -357,9 +357,9 @@ func boundaryPorts(child *graph.Graph) (inputs, outputs map[string]boundaryPort)
 	for _, id := range child.NodeIds() {
 		switch boundary := child.Node(id).(type) {
 		case *subgraph.InputNode:
-			inputs[boundary.PortName] = boundaryPort{id: id, portType: boundary.PortType}
+			inputs[boundary.PortName()] = boundaryPort{id: id, portType: boundary.PortType()}
 		case *subgraph.OutputNode:
-			outputs[boundary.PortName] = boundaryPort{id: id, portType: boundary.PortType}
+			outputs[boundary.PortName()] = boundaryPort{id: id, portType: boundary.PortType()}
 		}
 	}
 	return inputs, outputs

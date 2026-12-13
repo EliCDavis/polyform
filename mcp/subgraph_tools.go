@@ -421,13 +421,13 @@ func convertedPorts(parent, child *graph.Graph, instanceID string) (inputs, outp
 	for _, id := range child.NodeIds() {
 		switch boundary := child.Node(id).(type) {
 		case *subgraph.InputNode:
-			inputs[boundary.PortName] = ConvertedPort{BoundaryNodeId: id, Connection: outside[id]}
+			inputs[boundary.PortName()] = ConvertedPort{BoundaryNodeId: id, Connection: outside[id]}
 		case *subgraph.OutputNode:
 			port := ConvertedPort{BoundaryNodeId: id}
 			if fed, ok := boundary.Inputs()[subgraph.ValuePortName].(nodes.SingleValueInputPort); ok && fed.Value() != nil {
 				port.Connection = child.NodeId(fed.Value().Node()) + "." + portLabel(fed.Value())
 			}
-			outputs[boundary.PortName] = port
+			outputs[boundary.PortName()] = port
 		}
 	}
 	return inputs, outputs
@@ -555,7 +555,7 @@ func (s *Server) resolveBoundary(child *graph.Graph, scope string, rename Bounda
 
 	var matched []string
 	for _, id := range child.NodeIds() {
-		if boundary, ok := subgraph.IsBoundaryNode(child.Node(id)); ok && boundary.BoundaryPortName() == rename.Port {
+		if boundary, ok := subgraph.IsBoundaryNode(child.Node(id)); ok && boundary.PortName() == rename.Port {
 			matched = append(matched, id)
 		}
 	}

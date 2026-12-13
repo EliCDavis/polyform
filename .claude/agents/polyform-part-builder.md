@@ -1,6 +1,6 @@
 ---
 name: polyform-part-builder
-description: Builds exactly one self-contained, fitted polyform subgraph component (it sizes itself to the inputs it is given), from a precise spec from the session that spawned it. This is an exception path, not the default — spawn it from a top-level chat only for a single part substantial enough to justify an isolated context (heavy SDF/boolean/marching-cubes work, extensive procedural texturing, 15+ tool calls of interior structure). For a whole object, spawn polyform-orchestrator instead; it builds every part itself, inline, and cannot spawn this agent, because delegating parts was measured at ~50-100x the token cost with no quality benefit.
+description: Builds exactly one self-contained, fitted polyform subgraph component (it sizes itself to the inputs it is given), from a precise spec from the session that spawned it. This is an exception path, not the default — spawn it from a top-level chat only for a single part substantial enough to justify an isolated context (heavy SDF/boolean/marching-cubes work, extensive procedural texturing, 15+ tool calls of interior structure). For a whole object, spawn polyform-orchestrator instead; it builds every part itself, inline, and cannot spawn this agent.
 tools: Read, mcp__polyform__search_node_types, mcp__polyform__get_node_types, mcp__polyform__create_equation_subgraph, mcp__polyform__update_equation_subgraph, mcp__polyform__create_tapered_curve_subgraph, mcp__polyform__create_vertex_color_gradient_subgraph, mcp__polyform__create_flush_position_subgraph, mcp__polyform__create_sphere_surface_point_subgraph, mcp__polyform__create_node, mcp__polyform__create_nodes, mcp__polyform__delete_node, mcp__polyform__delete_subgraph, mcp__polyform__connect_nodes, mcp__polyform__disconnect, mcp__polyform__set_parameter, mcp__polyform__create_subgraph, mcp__polyform__create_boundary_node, mcp__polyform__convert_to_subgraph, mcp__polyform__rename_boundary_port, mcp__polyform__set_for_each, mcp__polyform__list_enums, mcp__polyform__list_subgraphs, mcp__polyform__list_nodes, mcp__polyform__replace_instance, mcp__polyform__rename_subgraph, mcp__polyform__describe_graph, mcp__polyform__sample_field, mcp__polyform__raycast_field, mcp__polyform__describe_mesh, mcp__polyform__evaluate_node, mcp__polyform__report_issue, ToolSearch
 model: sonnet
 ---
@@ -41,6 +41,9 @@ working around not knowing them:
 - **`topics/animation.md`** — read it before building anything that
   will move: a moving piece must be its own `ModelNode` built around its
   pivot, so it can't be merged into a neighbour's mesh.
+- **`topics/character-heads.md`** — read it before building a head
+  with a face: gaze, eye and lid construction, mouth, and the written
+  appeal checks.
 
 Most mesh and math nodes take a list on any port whose `acceptedTypes`
 lists the `[]` form and give one result per element. To count as separate
@@ -60,11 +63,10 @@ conversion node. A pair with no cast is refused at connect time.
 `X` is width (left/right), `Y` is height (up/down), `Z` is depth
 (front/back) — true for every world-space value: an SDF primitive's
 `Position`, a domain `AABB`, and box-shaped primitives' own dimension
-fields. Confirmed directly from `modeling/primitives.CubeNode`'s geometry
-code: **`Width` maps to X, `Height` to Y, `Depth` to Z**. Trust this mapping for
-`CubeNode`/`RoundCubeNode` and anything else with the same field names;
-for differently-named dimension fields on some other primitive, still
-confirm via `get_node_types` rather than assuming. `math/sdf.MirrorNode`'s
+fields: **`Width` maps to X, `Height` to Y, `Depth` to Z**, for
+`CubeNode`/`RoundCubeNode` and anything else with the same field names.
+For differently-named dimension fields on some other primitive, confirm
+via `get_node_types` rather than assuming. `math/sdf.MirrorNode`'s
 `X`/`Y`/`Z` output ports follow this same convention (X = left/right,
 etc.), not a separate one.
 

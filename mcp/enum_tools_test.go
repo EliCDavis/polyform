@@ -126,7 +126,7 @@ func TestGetNodeTypesMarksLiftedInputs(t *testing.T) {
 	session := testSession(t)
 
 	lineType := "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/modeling/repeat.LineNode]"
-	translateType := "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/modeling/meshops.TranslateAttributeByPerlinNoise3DNode]"
+	translateType := "github.com/EliCDavis/polyform/nodes.Struct[github.com/EliCDavis/polyform/modeling/meshops.TranslateAttribute2DNode]"
 
 	var details polyformmcp.GetNodeTypesOutput
 	callTool(t, session, "get_node_types", map[string]any{"types": []string{lineType, translateType}}, &details)
@@ -141,6 +141,6 @@ func TestGetNodeTypesMarksLiftedInputs(t *testing.T) {
 	}
 	assert.True(t, ports[lineType]["Start"].Lifts)
 	assert.True(t, ports[lineType]["Samples"].Lifts)
-	assert.True(t, ports[translateType]["Shift"].Lifts)
+	assert.True(t, ports[translateType]["Amount"].Lifts)
 	assert.False(t, ports[translateType]["Attribute"].Lifts)
 }
