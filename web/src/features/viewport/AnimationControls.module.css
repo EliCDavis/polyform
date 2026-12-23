@@ -73,10 +73,14 @@
 .select {
   min-width: 0;
   max-width: 160px;
-  padding: 1px 4px;
+  padding: 1px 22px 1px 4px;
   border: 2px solid #003847;
   border-radius: 2px;
   font: inherit;
+}
+
+.speed {
+  flex-shrink: 0;
 }
 
 @container (max-width: 480px) {
@@ -93,6 +97,10 @@
   .select {
     flex: 1;
     max-width: none;
+  }
+
+  .speed {
+    flex: none;
   }
 }
 

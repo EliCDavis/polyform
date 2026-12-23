@@ -81,7 +81,7 @@ type raycastHit struct {
 
 func (n RaycastNode) march(field sample.Vec3ToFloat, maxDistance float64) func(vector3.Float64, vector3.Float64) raycastHit {
 	return func(origin, direction vector3.Float64) raycastHit {
-		if direction.Length() == 0 {
+		if field == nil || direction.Length() == 0 {
 			return raycastHit{}
 		}
 		dir := direction.Normalized()

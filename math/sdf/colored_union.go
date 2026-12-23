@@ -132,12 +132,13 @@ func (n SmoothUnionColoredNode) Description() string {
 }
 
 func (n SmoothUnionColoredNode) Union(out *nodes.StructOutput[ColoredField]) {
-	fields := nodes.GetOutputValues(out, n.Fields)
-	if len(fields) == 0 {
+	if len(n.Fields) == 0 {
 		out.CaptureError(errors.New("No fields provided to union"))
 		return
 	}
-	out.Set(SmoothUnionColored(nodes.GetOutputValue(out, n.Radius), fields...))
+	if fields := presentColoredFields(out, n.Fields); len(fields) > 0 {
+		out.Set(SmoothUnionColored(nodes.GetOutputValue(out, n.Radius), fields...))
+	}
 }
 
 type UnionColoredNode struct {
@@ -149,10 +150,11 @@ func (n UnionColoredNode) Description() string {
 }
 
 func (n UnionColoredNode) Union(out *nodes.StructOutput[ColoredField]) {
-	fields := nodes.GetOutputValues(out, n.Fields)
-	if len(fields) == 0 {
+	if len(n.Fields) == 0 {
 		out.CaptureError(errors.New("No fields provided to union"))
 		return
 	}
-	out.Set(UnionColored(fields...))
+	if fields := presentColoredFields(out, n.Fields); len(fields) > 0 {
+		out.Set(UnionColored(fields...))
+	}
 }

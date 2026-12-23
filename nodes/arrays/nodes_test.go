@@ -188,6 +188,30 @@ func TestSliceCountZeroIsEmpty(t *testing.T) {
 	assert.Empty(t, node.Outputs()["Out"].(nodes.Output[[]vector3.Float64]).Value())
 }
 
+type countedVector struct{ calls *int }
+
+func (v countedVector) Out(out *nodes.StructOutput[vector3.Float64]) {
+	*v.calls++
+	out.Set(vector3.One[float64]())
+}
+
+func TestColdOutputInspectionDoesNotRunDynamicInputs(t *testing.T) {
+	calls := 0
+	source := &nodes.Struct[countedVector]{Data: countedVector{calls: &calls}}
+	list := &nodes.Struct[arrays.FromElementsNode]{}
+	wireAll(t, list, "Elements", source.Outputs()["Out"])
+	slice := &nodes.Struct[arrays.SliceNode]{}
+	wire(t, slice, "Array", list.Outputs()["Out"])
+	wire(t, slice, "Count", nodes.ConstOutput[int]{Val: 1})
+	out := slice.Outputs()["Out"]
+	assert.Equal(t, -1, out.Version())
+	out.(nodes.ObservableExecution).ExecutionReport()
+	require.Zero(t, calls, "editor inspection must leave unbound subgraphs unevaluated")
+	require.Equal(t, []vector3.Float64{vector3.One[float64]()}, out.(nodes.Output[[]vector3.Float64]).Value())
+	require.Equal(t, 1, calls)
+	assert.Equal(t, 0, out.Version())
+}
+
 func TestFromElementsCollectsIndividualPortsIntoAnArray(t *testing.T) {
 	node := &nodes.Struct[arrays.FromElementsNode]{}
 	wireAll(t, node, "Elements",

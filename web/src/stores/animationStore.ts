@@ -10,6 +10,7 @@ interface AnimationPlayback {
   active: number;
   playing: boolean;
   loop: boolean;
+  speed: number;
   time: number;
 }
 
@@ -18,6 +19,7 @@ export const useAnimationStore = create<AnimationPlayback>(() => ({
   active: 0,
   playing: true,
   loop: true,
+  speed: 1,
   time: 0,
 }));
 

@@ -229,12 +229,13 @@ func (cn RepeatNode) Description() string {
 }
 
 func (cn RepeatNode) Result(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if cn.Field == nil {
+	field := nodes.TryGetOutputValue(out, cn.Field, nil)
+	if field == nil {
 		return
 	}
 
 	out.Set(Repeat(
-		nodes.GetOutputValue(out, cn.Field),
+		field,
 		nodes.TryGetOutputValue(out, cn.Transforms, []trs.TRS{trs.Identity()}),
 		nodes.GetOutputValue(out, cn.Radius),
 	))

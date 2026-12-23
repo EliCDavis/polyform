@@ -38,6 +38,8 @@ import { animationActions } from "@/stores/animationStore";
 import { countModelStats } from "./model_stats";
 import { buildHierarchy, walkHierarchy } from "./model_hierarchy";
 import { ShadingMode, debugMaterialFor } from "./debug_materials";
+import { SkeletonOverlay } from "./skeleton_overlay";
+import { MorphWeights } from "./morph_weights";
 import { getApiErrorMessage } from "@/api/client";
 import { GraphInstance, Manifest, NodeDefinition } from "../schema";
 import { getFileExtension } from "../utils";
@@ -196,6 +198,8 @@ export class ProducerViewManager {
 
   private animationLoop = true;
 
+  private animationSpeed = 1;
+
   private animationTime = 0;
 
   private readonly hiddenParts = new Set<string>();
@@ -207,6 +211,12 @@ export class ProducerViewManager {
   private highlightedPart: string | null = null;
 
   private readonly highlightGroup = new Group();
+
+  showSkeleton = false;
+
+  private skeletonOverlay: SkeletonOverlay;
+
+  readonly morphWeights = new MorphWeights();
 
   private readonly highlightMaterial = new MeshBasicMaterial({
     color: HIGHLIGHT_COLOR,
@@ -269,6 +279,13 @@ export class ProducerViewManager {
     this.gridHelper = null;
     this.scene = app.Scene;
     this.scene.add(this.highlightGroup);
+    this.skeletonOverlay = new SkeletonOverlay({
+      camera: app.Camera,
+      domElement: app.Renderer.domElement,
+      orbitControls: app.OrbitControls,
+      onPoseStart: () => this.SetAnimationPlaying(false),
+    });
+    this.scene.add(this.skeletonOverlay);
 
     this.producerScene = null;
     this.guassianSplatViewer = null;
@@ -285,7 +302,7 @@ export class ProducerViewManager {
 
     if (this.animationAction && this.animationPlaying) {
       const duration = this.animationAction.getClip().duration;
-      let time = this.animationTime + delta;
+      let time = this.animationTime + delta * this.animationSpeed;
       if (time >= duration) {
         if (this.animationLoop && duration > 0) {
           time %= duration;
@@ -814,6 +831,8 @@ export class ProducerViewManager {
 
         const objects = [];
 
+        this.morphWeights.show(gltf.scene);
+
         if (gltf.animations && gltf.animations.length > 0) {
           this.mixer = new AnimationMixer(gltf.scene);
           this.animationClips = gltf.animations;
@@ -837,6 +856,7 @@ export class ProducerViewManager {
           }
         });
         this.applyExposure();
+        this.rebuildSkeleton();
 
         // progressiveSurfacemap.addObjectsToLightMap(objects);
 
@@ -1213,6 +1233,20 @@ export class ProducerViewManager {
     requestRender();
   }
 
+  SetShowSkeleton(show: boolean): void {
+    this.showSkeleton = show;
+    this.rebuildSkeleton();
+    requestRender();
+  }
+
+  private clearSkeleton(): void {
+    this.skeletonOverlay.clear();
+  }
+
+  private rebuildSkeleton(): void {
+    this.skeletonOverlay.show(this.showSkeleton ? this.producerScene : null);
+  }
+
   private clearHighlight(): void {
     for (const child of [...this.highlightGroup.children]) {
       if (child instanceof BoxHelper) {
@@ -1284,16 +1318,18 @@ export class ProducerViewManager {
     if (!this.mixer || !clip) {
       return;
     }
-    this.mixer.stopAllAction();
     if (index !== this.animationIndex) {
       this.animationTime = 0;
     }
     this.animationIndex = index;
-    this.animationAction = this.mixer.clipAction(clip);
-    this.animationAction.setLoop(LoopOnce, 1);
-    this.animationAction.clampWhenFinished = true;
-    this.animationAction.play();
-    this.animationAction.paused = true;
+    this.morphWeights.animate(() => {
+      this.mixer.stopAllAction();
+      this.animationAction = this.mixer.clipAction(clip);
+      this.animationAction.setLoop(LoopOnce, 1);
+      this.animationAction.clampWhenFinished = true;
+      this.animationAction.play();
+      this.animationAction.paused = true;
+    });
     animationActions.set({
       clips: this.animationClips.map((c, i) => ({ name: c.name || `Animation ${i + 1}`, duration: c.duration })),
       active: index,
@@ -1317,6 +1353,11 @@ export class ProducerViewManager {
     animationActions.set({ loop });
   }
 
+  SetAnimationSpeed(speed: number): void {
+    this.animationSpeed = speed;
+    animationActions.set({ speed });
+  }
+
   SeekAnimation(time: number): void {
     this.applyAnimationTime(time);
     requestRender();
@@ -1326,7 +1367,7 @@ export class ProducerViewManager {
     this.animationTime = time;
     if (this.animationAction && this.mixer) {
       this.animationAction.time = time;
-      this.mixer.update(0);
+      this.morphWeights.animate(() => this.mixer.update(0));
     }
     animationActions.set({ time, playing: this.animationPlaying });
   }
@@ -1341,7 +1382,9 @@ export class ProducerViewManager {
 
   private cleanProducerScene() {
     this.clearHighlight();
+    this.clearSkeleton();
     this.clearAnimation();
+    this.morphWeights.clear();
     if (this.producerScene != null) {
       this.viewerContainer.remove(this.producerScene);
     }

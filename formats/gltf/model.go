@@ -13,7 +13,8 @@ import (
 	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling"
-	"github.com/EliCDavis/polyform/modeling/animation"
+	"github.com/EliCDavis/polyform/modeling/morph"
+	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/vector/vector3"
 	"github.com/EliCDavis/vector/vector4"
 )
@@ -48,9 +49,11 @@ type PolyformScene struct {
 // PolyformModel is a utility structure for reading/writing to GLTF format within
 // polyform, and not an actual concept found within the GLTF format.
 type PolyformModel struct {
-	Name     string
-	Mesh     *modeling.Mesh
-	Material *PolyformMaterial
+	MorphTargets []morph.Target
+	MorphWeights []float64
+	Name         string
+	Mesh         *modeling.Mesh
+	Material     *PolyformMaterial
 
 	// TRS contains the transformation (translation, rotation, scale) for this model
 	// This is optional and it will be used if the models are deduplicated and collapsed into a list of instances.
@@ -63,12 +66,9 @@ type PolyformModel struct {
 	// If flag is not set, populating this list will cause the scene writing to fail.
 	GpuInstances []trs.TRS
 
-	// Animation is a list of animations that are applied to this model.
-	// Models with animations defined will never be deduplicated into a single list.
-	// However, these models can utilize GpuInstances and in that case the same animation will be applied to all of them.
-	// Limitations on using GpuInstances still apply.
-	Skeleton   *animation.Skeleton
-	Animations []animation.Sequence
+	// Skins the mesh, which must carry Joint and Weight attributes. Each clip
+	// on its joints is written as an animation.
+	Skeleton *rig.Joint
 
 	// Emitted from this model's node, so it follows the model's transform.
 	// GpuInstances do not repeat it.
@@ -88,8 +88,9 @@ func checkInstancedGroup(model *PolyformModel) error {
 }
 
 type PolyformAnimation struct {
-	Name     string
-	Channels []PolyformAnimationChannel
+	MergeWithRig bool
+	Name         string
+	Channels     []PolyformAnimationChannel
 }
 
 type PolyformAnimationSampler struct {
@@ -122,6 +123,9 @@ type PolyformAnimationChannel struct {
 	TargetPath AnimationChannelTargetPath
 	Target     *PolyformModel
 	Sampler    PolyformAnimationSampler
+
+	// Index into the target's MorphTargets, read only for the weights path.
+	Morph int
 }
 
 type PolyformMaterial struct {

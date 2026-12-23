@@ -18,7 +18,7 @@ import (
 	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling"
-	"github.com/EliCDavis/polyform/modeling/animation"
+	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/vector/vector2"
 	"github.com/EliCDavis/vector/vector3"
 	"github.com/EliCDavis/vector/vector4"
@@ -480,7 +480,45 @@ func rgbToFloatArr(c color.Color) [3]float64 {
 	}
 }
 
-func (w *Writer) writeAnimation(animation PolyformAnimation) error {
+func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) error {
+	channels, err := mergeMorphChannels(animation.Channels)
+	if err != nil {
+		return fmt.Errorf("animation %q: %w", animation.Name, err)
+	}
+	animation.Channels = channels
+	var match *Animation
+	if animation.MergeWithRig {
+		for i := range rigs {
+			if rigs[i].Name == animation.Name {
+				if match != nil {
+					return fmt.Errorf("ambiguous rig clip %q", animation.Name)
+				}
+				match = &rigs[i]
+			}
+		}
+		if match == nil {
+			return fmt.Errorf("no rig clip %q in scene", animation.Name)
+		}
+		type targetKey struct {
+			node int
+			path AnimationChannelTargetPath
+		}
+		seen := make(map[targetKey]bool)
+		for _, ch := range match.Channels {
+			seen[targetKey{*ch.Target.Node, ch.Target.Path}] = true
+		}
+		for _, ch := range animation.Channels {
+			index, ok := w.modelIndices[ch.Target]
+			if !ok {
+				return fmt.Errorf("unknown model for rig clip %q", animation.Name)
+			}
+			key := targetKey{index, ch.TargetPath}
+			if seen[key] {
+				return fmt.Errorf("duplicate channel in rig clip %q", animation.Name)
+			}
+			seen[key] = true
+		}
+	}
 	anim := Animation{
 		ChildOfRootProperty: ChildOfRootProperty{
 			Name: animation.Name,
@@ -489,6 +527,11 @@ func (w *Writer) writeAnimation(animation PolyformAnimation) error {
 		Samplers: make([]AnimationSampler, 0),
 	}
 	for i, channel := range animation.Channels {
+		if channel.TargetPath == AnimationChannelTargetPath_WEIGHTS {
+			if _, ok := w.modelIndices[channel.Target]; !ok {
+				return fmt.Errorf("missing morph animation target")
+			}
+		}
 		samplerIndex := len(anim.Samplers)
 		anim.Samplers = append(anim.Samplers, AnimationSampler{
 			Interpolation: channel.Sampler.Interpolation,
@@ -505,11 +548,20 @@ func (w *Writer) writeAnimation(animation PolyformAnimation) error {
 			},
 		}
 	}
+	if match != nil {
+		for i := range anim.Channels {
+			anim.Channels[i].Sampler += len(match.Samplers)
+		}
+		match.Channels = append(match.Channels, anim.Channels...)
+		match.Samplers = append(match.Samplers, anim.Samplers...)
+		return nil
+	}
 	w.animations = append(w.animations, anim)
 	return w.bitW.Error()
 }
 
 func (w *Writer) AddScene(scene PolyformScene) error {
+	rigStart := len(w.animations)
 
 	sceneNodes := make([]GltfId, 0)
 
@@ -623,8 +675,9 @@ func (w *Writer) AddScene(scene PolyformScene) error {
 		Nodes: sceneNodes,
 	})
 
+	rigEnd := len(w.animations)
 	for _, animation := range scene.Animations {
-		if err := w.writeAnimation(animation); err != nil {
+		if err := w.writeAnimation(animation, w.animations[rigStart:rigEnd]); err != nil {
 			return err
 		}
 	}
@@ -648,13 +701,15 @@ func (w *Writer) getOrAddMeshIndex(model *PolyformModel) (meshIndex int, err err
 	}
 
 	// Check if mesh already exists
-	if existingIndex, exists := w.meshIndices[uniqueMesh]; exists {
+	if existingIndex, exists := w.meshIndices[uniqueMesh]; exists && len(model.MorphTargets) == 0 {
 		return existingIndex, nil
 	}
 
 	// Create new mesh
 	meshIndex = len(w.meshes)
-	w.meshIndices[uniqueMesh] = meshIndex
+	if len(model.MorphTargets) == 0 {
+		w.meshIndices[uniqueMesh] = meshIndex
+	}
 
 	// Create the mesh - process geometry, materials etc
 
@@ -698,11 +753,16 @@ func (w *Writer) getOrAddMeshIndex(model *PolyformModel) (meshIndex int, err err
 		mode = &p
 	}
 
+	targets, extras, err := w.writeMorphs(model)
+	if err != nil {
+		return -1, err
+	}
 	w.meshes = append(w.meshes, Mesh{
-		ChildOfRootProperty: ChildOfRootProperty{Name: model.Name},
+		Weights:             model.MorphWeights,
+		ChildOfRootProperty: ChildOfRootProperty{Name: model.Name, Property: Property{Extras: extras}},
 		Primitives: []Primitive{
 			{
-				Indices:    &indicesIndex,
+				Targets: targets, Indices: &indicesIndex,
 				Attributes: primitiveAttributes,
 				Material:   matIndex,
 				Mode:       mode,
@@ -714,11 +774,11 @@ func (w *Writer) getOrAddMeshIndex(model *PolyformModel) (meshIndex int, err err
 }
 
 func canCollapseChildIntoParentAsInstance(parent, child *PolyformModel) bool {
-	return len(child.Children) == 0 && child.Mesh == parent.Mesh && child.Material == parent.Material
+	return len(child.MorphWeights) == 0 && len(child.MorphTargets) == 0 && len(parent.MorphTargets) == 0 && len(child.Children) == 0 && child.Mesh == parent.Mesh && child.Material == parent.Material && child.Skeleton == nil
 }
 
 func canCollapseIntoInstance(model *PolyformModel) bool {
-	return len(model.Children) == 0 && model.Mesh != nil && model.Mesh.PrimitiveCount() > 0
+	return len(model.MorphWeights) == 0 && len(model.MorphTargets) == 0 && len(model.Children) == 0 && model.Mesh != nil && model.Mesh.PrimitiveCount() > 0 && model.Skeleton == nil
 }
 
 func (w *Writer) addExtGpuInstancing(positions, scales []vector3.Float64, rotations []vector4.Float64) ExtGpuInstancing {
@@ -750,6 +810,9 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 	// 	return nil, fmt.Errorf("%w: nil mesh in model %q", ErrInvalidInput, model.Name)
 	// }
 
+	if (len(model.MorphTargets) > 0 || len(model.MorphWeights) > 0) && (model.Mesh == nil || model.Mesh.PrimitiveCount() == 0) {
+		return nil, fmt.Errorf("model %q has morph data without geometry", model.Name)
+	}
 	if model.Material != nil && model.Mesh == nil {
 		return nil, errors.New("model can not reference a material without also referencing a mesh")
 	}
@@ -928,6 +991,18 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 			w.nodes = append(w.nodes, childNode)
 			node.Children = append(node.Children, childIndex)
 		}
+	}
+
+	if model.Skeleton != nil && node.Mesh != nil {
+		if err := rig.ValidateSkin(*model.Mesh, model.Skeleton.Count()); err != nil {
+			return nil, fmt.Errorf("model %q: %w", model.Name, err)
+		}
+		skin, root, err := w.addSkin(*model.Skeleton)
+		if err != nil {
+			return nil, fmt.Errorf("model %q: %w", model.Name, err)
+		}
+		node.Skin = &skin
+		node.Children = append(node.Children, root)
 	}
 
 	index := len(w.nodes)
@@ -1139,137 +1214,101 @@ func (w *Writer) AddMaterial(mat *PolyformMaterial) (*int, error) {
 	return &index, nil
 }
 
-func (w *Writer) AddSkin(skeleton animation.Skeleton) Node {
+func (w *Writer) addSkin(skeleton rig.Joint) (skin GltfId, root GltfId, err error) {
+	joints, parents := skeleton.Flatten()
+	locals := rig.LocalMatrices(joints, parents)
+	root = len(w.nodes)
+	jointNodes := make([]GltfId, len(joints))
+	localRotations := make([]quaternion.Quaternion, len(joints))
 
-	skeletonNodes := flattenSkeletonToNodes(1, skeleton, w.buf)
-	jointIndices := make([]int, len(skeletonNodes))
-	for i := range skeletonNodes {
-		jointIndices[i] = len(w.nodes) + i
+	for i, joint := range joints {
+		local, err := trs.FromMatrix(locals[i])
+		if err != nil {
+			return 0, 0, fmt.Errorf("joint %q: glTF nodes can not hold this transform: %w", joint.Name, err)
+		}
+		translation := local.Position().ToFixedArr()
+		rotation := local.Rotation().ToArr()
+		scale := local.Scale().ToFixedArr()
+		localRotations[i] = local.Rotation()
+		jointNodes[i] = root + i
+		w.nodes = append(w.nodes, Node{
+			Name:        joint.Name,
+			Translation: &translation,
+			Rotation:    &rotation,
+			Scale:       &scale,
+		})
+		if parents[i] >= 0 {
+			parent := &w.nodes[root+parents[i]]
+			parent.Children = append(parent.Children, root+i)
+		}
 	}
 
-	w.nodes = append(w.nodes, skeletonNodes...)
-
+	w.Align(4)
+	for _, joint := range joints {
+		m := joint.Rest.Inverse()
+		for _, v := range [16]float64{
+			m.X00, m.X10, m.X20, m.X30,
+			m.X01, m.X11, m.X21, m.X31,
+			m.X02, m.X12, m.X22, m.X32,
+			m.X03, m.X13, m.X23, m.X33,
+		} {
+			w.bitW.Float32(float32(v))
+		}
+	}
+	inverseBinds := len(w.accessors)
 	w.accessors = append(w.accessors, Accessor{
 		BufferView:    ptrI(len(w.bufferViews)),
 		ComponentType: AccessorComponentType_FLOAT,
 		Type:          AccessorType_MAT4,
-		Count:         len(skeletonNodes),
-		// Min:           []float64{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-		// Max:           []float64{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+		Count:         len(joints),
 	})
-
-	inverseBindMAtrixLen := len(skeletonNodes) * 4 * 16
-
 	w.bufferViews = append(w.bufferViews, BufferView{
 		Buffer:     0,
 		ByteOffset: w.bytesWritten,
-		ByteLength: inverseBindMAtrixLen,
-		// Target:     ARRAY_BUFFER,
+		ByteLength: len(joints) * 16 * 4,
 	})
-	w.bytesWritten += inverseBindMAtrixLen
+	w.bytesWritten += len(joints) * 16 * 4
 
+	skin = len(w.skins)
 	w.skins = append(w.skins, Skin{
-		Joints:              jointIndices,
-		InverseBindMatrices: len(w.accessors) - 1,
+		Joints:              jointNodes,
+		InverseBindMatrices: inverseBinds,
 	})
 
-	return Node{
-		Skin: ptrI(len(w.skins) - 1),
-	}
-}
-
-func (w *Writer) AddAnimations(animations []animation.Sequence, skeleton animation.Skeleton, skeletonNode int) {
-	for i, animation := range animations {
-
-		min := vector3.New(math.MaxFloat64, math.MaxFloat64, math.MaxFloat64)
-		max := vector3.New(-math.MaxFloat64, -math.MaxFloat64, -math.MaxFloat64)
-
-		for _, frame := range animation.Frames() {
-			v := frame.Val()
-			min = vector3.Min(min, v)
-			max = vector3.Max(max, v)
-			w.WriteVector3AsFloat32(v)
-		}
-
-		datasize := len(animation.Frames()) * 3 * 4
-
-		animationDataBufferView := BufferView{
-			Buffer:     0,
-			ByteOffset: w.bytesWritten,
-			ByteLength: datasize,
-		}
-		animationDataBufferViewIndex := len(w.bufferViews)
-
-		animationDataAccessor := Accessor{
-			BufferView:    ptrI(animationDataBufferViewIndex),
-			ComponentType: AccessorComponentType_FLOAT,
-			Type:          AccessorType_VEC3,
-			Count:         len(animation.Frames()),
-			Min:           []float64{min.X(), min.Y(), min.Z()},
-			Max:           []float64{max.X(), max.Y(), max.Z()},
-		}
-		animationDataAccessorIndex := len(w.accessors)
-
-		w.accessors = append(w.accessors, animationDataAccessor)
-		w.bufferViews = append(w.bufferViews, animationDataBufferView)
-
-		w.bytesWritten += datasize
-
-		// Time Data ============================================================
-
-		minTime := math.MaxFloat64
-		maxTime := -math.MaxFloat64
-
-		for _, frame := range animation.Frames() {
-			minTime = math.Min(minTime, frame.Time())
-			maxTime = math.Max(maxTime, frame.Time())
-			w.bitW.Float32(float32(frame.Time()))
-		}
-
-		datasize = len(animation.Frames()) * 4
-
-		timeBufferView := BufferView{
-			Buffer:     0,
-			ByteOffset: w.bytesWritten,
-			ByteLength: datasize,
-		}
-		timeBufferViewIndex := len(w.bufferViews)
-
-		timeAccessor := Accessor{
-			BufferView:    ptrI(timeBufferViewIndex),
-			ComponentType: AccessorComponentType_FLOAT,
-			Type:          AccessorType_SCALAR,
-			Count:         len(animation.Frames()),
-			Min:           []float64{minTime},
-			Max:           []float64{maxTime},
-		}
-
-		timeAccessorIndex := len(w.accessors)
-		w.accessors = append(w.accessors, timeAccessor)
-		w.bufferViews = append(w.bufferViews, timeBufferView)
-
-		w.bytesWritten += datasize
-
-		target := skeleton.Lookup(animation.Joint()) + skeletonNode
-		w.animations = append(w.animations, Animation{
-			Samplers: []AnimationSampler{
-				{
-					Interpolation: AnimationSamplerInterpolation_LINEAR,
-					Input:         timeAccessorIndex,
-					Output:        animationDataAccessorIndex,
+	for _, clip := range skeleton.Clips() {
+		animation := Animation{ChildOfRootProperty: ChildOfRootProperty{Name: clip.Name}}
+		for i, joint := range joints {
+			rotations, _ := joint.Track(clip)
+			if len(rotations) == 0 {
+				continue
+			}
+			times := make([]float64, len(rotations))
+			values := make(RotationAnimationSamplerData, len(rotations))
+			for k, rotation := range rotations {
+				if len(rotations) > 1 {
+					times[k] = clip.Duration * float64(k) / float64(len(rotations)-1)
+				}
+				values[k] = localRotations[i].Multiply(rotation).Normalize()
+			}
+			animation.Channels = append(animation.Channels, AnimationChannel{
+				Sampler: len(animation.Samplers),
+				Target: AnimationChannelTarget{
+					Path: AnimationChannelTargetPath_ROTATION,
+					Node: &jointNodes[i],
 				},
-			},
-			Channels: []AnimationChannel{
-				{
-					Target: AnimationChannelTarget{
-						Path: AnimationChannelTargetPath_TRANSLATION,
-						Node: &target,
-					},
-					Sampler: i,
-				},
-			},
-		})
+			})
+			animation.Samplers = append(animation.Samplers, AnimationSampler{
+				Interpolation: AnimationSamplerInterpolation_LINEAR,
+				Input:         w.WriteScalar(AccessorComponentType_FLOAT, iter.Array(times), 0),
+				Output:        values.Write(w),
+			})
+		}
+		if len(animation.Channels) > 0 {
+			w.animations = append(w.animations, animation)
+		}
 	}
+
+	return skin, root, w.bitW.Error()
 }
 
 const khrLightsPunctualID = "KHR_lights_punctual"

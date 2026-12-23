@@ -35,11 +35,23 @@ type rankMemo struct {
 	rank       liftRank
 }
 
+// A cold output has no inputs to compare. Resolving their identities can
+// execute dynamic ports, even in an unbound subgraph in the editor.
+func (soc *structOutputCache) hasResult(key string) bool {
+	soc.mu.Lock()
+	defer soc.mu.Unlock()
+	_, ok := soc.cache[key]
+	return ok
+}
+
 // While outdated, Version promises the number the next value will carry.
 // A consumer can record that promise while still holding the old value, so
 // a promise is tied to the inputs it was made for and is never handed out
 // again for different ones.
 func (soc *structOutputCache) Version(key string) int {
+	if !soc.hasResult(key) {
+		return -1
+	}
 	now := soc.versioner.inputVersions()
 
 	soc.mu.Lock()
@@ -67,6 +79,9 @@ func (soc *structOutputCache) Version(key string) int {
 }
 
 func (soc *structOutputCache) Outdated(key string) bool {
+	if !soc.hasResult(key) {
+		return true
+	}
 	now := soc.versioner.inputVersions()
 
 	soc.mu.Lock()

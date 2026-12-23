@@ -27,12 +27,13 @@ func (cn TranslateNode) Description() string {
 }
 
 func (cn TranslateNode) Result(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if cn.Field == nil {
+	field := nodes.TryGetOutputValue(out, cn.Field, nil)
+	if field == nil {
 		return
 	}
 
 	out.Set(Translate(
-		nodes.GetOutputValue(out, cn.Field),
+		field,
 		nodes.GetOutputValue(out, cn.Position),
 	))
 }
@@ -57,12 +58,13 @@ func (cn RotateNode) Description() string {
 }
 
 func (cn RotateNode) Result(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if cn.Field == nil {
+	field := nodes.TryGetOutputValue(out, cn.Field, nil)
+	if field == nil {
 		return
 	}
 
 	out.Set(Rotate(
-		nodes.GetOutputValue(out, cn.Field),
+		field,
 		nodes.GetOutputValue(out, cn.Rotation),
 	))
 }
@@ -91,12 +93,13 @@ func (cn ScaleNode) Description() string {
 }
 
 func (cn ScaleNode) Result(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if cn.Field == nil {
+	field := nodes.TryGetOutputValue(out, cn.Field, nil)
+	if field == nil {
 		return
 	}
 
 	scaled, err := Scale(
-		nodes.GetOutputValue(out, cn.Field),
+		field,
 		nodes.GetOutputValue(out, cn.Scale),
 	)
 	if err != nil {
@@ -127,12 +130,13 @@ func (cn TransformNode) Description() string {
 }
 
 func (cn TransformNode) Result(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if cn.Field == nil {
+	field := nodes.TryGetOutputValue(out, cn.Field, nil)
+	if field == nil {
 		return
 	}
 
 	out.Set(Transform(
-		nodes.GetOutputValue(out, cn.Field),
+		field,
 		nodes.GetOutputValue(out, cn.Transform),
 	))
 }

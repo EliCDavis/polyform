@@ -4,11 +4,14 @@ import { useAnimationStore } from "@/stores/animationStore";
 import { useEditorOptional } from "@/features/editor/EditorContext";
 import styles from "./AnimationControls.module.css";
 
+const SPEEDS = [0.1, 0.25, 0.5, 1, 1.5, 2, 4];
+
 export function AnimationControls() {
   const clips = useAnimationStore((s) => s.clips);
   const active = useAnimationStore((s) => s.active);
   const playing = useAnimationStore((s) => s.playing);
   const loop = useAnimationStore((s) => s.loop);
+  const speed = useAnimationStore((s) => s.speed);
   const time = useAnimationStore((s) => s.time);
   const editor = useEditorOptional();
   const resumeAfterScrub = useRef(false);
@@ -66,6 +69,19 @@ export function AnimationControls() {
         {time.toFixed(2)}
         <span className={styles.unit}>/ {clip.duration.toFixed(2)}s</span>
       </span>
+      <select
+        className={`${styles.select} ${styles.speed}`}
+        value={speed}
+        onChange={(e) => manager.SetAnimationSpeed(Number(e.target.value))}
+        aria-label="Playback speed"
+        title="Playback speed"
+      >
+        {SPEEDS.map((s) => (
+          <option key={s} value={s}>
+            {s}×
+          </option>
+        ))}
+      </select>
       {clips.length > 1 && (
         <select
           className={styles.select}

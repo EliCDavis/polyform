@@ -15,6 +15,8 @@ import (
 	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/polyform/modeling/animation"
+	"github.com/EliCDavis/polyform/modeling/morph"
+	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/polyform/nodes"
 	"github.com/EliCDavis/polyform/refutil"
 	"github.com/EliCDavis/vector/vector2"
@@ -51,6 +53,9 @@ func init() {
 	refutil.RegisterType[nodes.Struct[SamplerMinFilterNode]](factory)
 	refutil.RegisterType[nodes.Struct[SamplerMagFilterNode]](factory)
 
+	refutil.RegisterType[nodes.Struct[MorphAnimationChannelNode]](factory)
+	refutil.RegisterType[nodes.Struct[PivotNode]](factory)
+	refutil.RegisterType[nodes.Struct[JoinAnimationsNode]](factory)
 	registry.Register(factory)
 }
 
@@ -108,6 +113,11 @@ type ModelNode struct {
 	GpuInstances nodes.Output[[]trs.TRS]
 
 	Light nodes.Output[KHR_LightsPunctual]
+
+	MorphTargets []nodes.Output[morph.Target] `description:"Relative shapes on the mesh's vertex layout, in weight order."`
+	MorphWeights nodes.Output[[]float64]      `description:"Initial weight per morph target. Unset starts all shapes at zero."`
+
+	Skeleton nodes.Output[rig.Joint] `description:"Skins the mesh; each clip on it is written as an animation."`
 }
 
 func (gmnd ModelNode) Description() string {
@@ -128,6 +138,9 @@ func (gmnd ModelNode) Out(out *nodes.Lifted[*PolyformModel]) {
 	}
 	material := nodes.TryGetOutputReference(out, gmnd.Material, nil)
 	light := nodes.TryGetOutputReference(out, gmnd.Light, nil)
+	targets := nodes.GetOutputValues(out, gmnd.MorphTargets)
+	weights := nodes.TryGetOutputValue(out, gmnd.MorphWeights, nil)
+	skeleton := nodes.TryGetOutputReference(out, gmnd.Skeleton, nil)
 
 	nodes.Zip5(
 		out,
@@ -139,12 +152,14 @@ func (gmnd ModelNode) Out(out *nodes.Lifted[*PolyformModel]) {
 		func(name string, mesh modeling.Mesh, translation vector3.Float64, rotation quaternion.Quaternion, scale vector3.Float64) *PolyformModel {
 			transform := trs.New(translation, rotation, scale)
 			model := &PolyformModel{
+				MorphTargets: targets, MorphWeights: weights,
 				Name:         name,
 				GpuInstances: instances,
 				Material:     material,
 				TRS:          &transform,
 				Children:     children,
 				Light:        light,
+				Skeleton:     skeleton,
 			}
 			if gmnd.Mesh != nil {
 				model.Mesh = &mesh
@@ -764,8 +779,9 @@ func (node MaterialDispersionExtensionNode) Keywords() []string {
 }
 
 type AnimationNode struct {
-	Name     nodes.Output[string]
-	Channels []nodes.Output[PolyformAnimationChannel]
+	MergeWithRig nodes.Output[bool] `description:"Append these model channels to the unique rig clip of the same name in this scene."`
+	Name         nodes.Output[string]
+	Channels     []nodes.Output[PolyformAnimationChannel]
 }
 
 func (node AnimationNode) Description() string {
@@ -774,8 +790,9 @@ func (node AnimationNode) Description() string {
 
 func (node AnimationNode) Out(out *nodes.StructOutput[PolyformAnimation]) {
 	out.Set(PolyformAnimation{
-		Name:     nodes.GetOutputValue(out, node.Name),
-		Channels: nodes.GetOutputValues(out, node.Channels),
+		MergeWithRig: nodes.TryGetOutputValue(out, node.MergeWithRig, false),
+		Name:         nodes.GetOutputValue(out, node.Name),
+		Channels:     nodes.GetOutputValues(out, node.Channels),
 	})
 }
 

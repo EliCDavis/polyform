@@ -14,6 +14,15 @@ func init() {
 	refutil.RegisterType[nodes.Struct[UniformFramesNode[vector3.Float64]]](factory)
 	refutil.RegisterType[nodes.Struct[UniformFramesNode[quaternion.Quaternion]]](factory)
 
+	refutil.RegisterType[nodes.Struct[FloatCurveNode]](factory)
+	refutil.RegisterType[nodes.Struct[SampleCurveNode]](factory)
+	refutil.RegisterType[nodes.Struct[AngleAxisNode]](factory)
+	refutil.RegisterType[nodes.Struct[VectorFramesNode]](factory)
+	refutil.RegisterType[nodes.Struct[RotationKeysNode]](factory)
+	refutil.RegisterType[nodes.Struct[VectorKeysNode]](factory)
+	refutil.RegisterType[nodes.Struct[LayerNode]](factory)
+	refutil.RegisterType[nodes.Struct[LayerRotationNode]](factory)
+	refutil.RegisterType[nodes.Struct[DriveNode]](factory)
 	registry.Register(factory)
 }
 

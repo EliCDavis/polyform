@@ -3,13 +3,16 @@ package main
 import (
 	"image/color"
 	"log"
+	"math"
 	"time"
 
 	"github.com/EliCDavis/polyform/formats/gltf"
+	"github.com/EliCDavis/polyform/math/geometry"
 	"github.com/EliCDavis/polyform/modeling"
-	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/modeling/marching"
 	"github.com/EliCDavis/polyform/modeling/meshops"
+	"github.com/EliCDavis/polyform/modeling/rig"
+	"github.com/EliCDavis/polyform/modeling/rig/animation"
 	"github.com/EliCDavis/vector/vector3"
 )
 
@@ -53,7 +56,6 @@ func main() {
 
 	tailStart := vector3.New(0., -0.25, -.4)
 	tailEnd := vector3.New(0., -0.4, -.8)
-	tailOffset := tailEnd.Sub(tailStart)
 	tailRadius := 0.15
 	gopherTail := marching.Line(tailStart, tailEnd, tailRadius, 1).WithColor(gopherBlue)
 
@@ -107,94 +109,56 @@ func main() {
 
 	log.Printf("time to mesh: %s", time.Since(start))
 
-	handOffset := hand.Sub(armStart)
-	armDir := handOffset.Normalized()
-	legDir := footPos.Sub(legStart).Normalized()
+	wag := rig.Clip{Name: "wag", Duration: 0.5}
+	wagAngles := make([]float64, 24)
+	for i := range wagAngles {
+		wagAngles[i] = 0.6 * math.Sin(2*math.Pi*float64(i)/float64(len(wagAngles)-1))
+	}
 
-	rightArmJoint := animation.NewJoint(
-		"Right Arm",
-		armRadius,
-		armStart,
-		armDir,
-		vector3.Forward[float64](),
-		animation.NewJoint("Hand", armRadius, hand, armDir, vector3.Forward[float64]()),
-	)
+	tail := check(animation.AnimateChain(chain("tail", tailStart, tailEnd), wag, wagAngles, vector3.Up[float64](), 0))
+	arm := chain("arm.L", armStart, hand)
+	leg := chain("leg.L", legStart, footPos)
 
-	rightLegJoint := animation.NewJoint(
-		"Right Leg",
-		armRadius,
-		legStart,
-		legDir,
-		vector3.Forward[float64](),
-		animation.NewJoint("Toes", armRadius, footPos, legDir, vector3.Forward[float64]()),
-	)
-
-	skeleton := animation.NewSkeleton(animation.NewJoint(
-		"Hip",
-		bodyRadius,
-		hipPosition,
-		vector3.Up[float64](),
-		vector3.Forward[float64](),
-		animation.NewJoint(
-			"Head",
-			bodyRadius,
-			headPosition,
-			vector3.Up[float64](),
-			vector3.Forward[float64](),
-		),
-		animation.NewJoint(
-			"Butt",
-			bodyRadius,
-			buttPosition,
-			vector3.Up[float64](),
-			vector3.Forward[float64](),
-			rightLegJoint,
-			animation.MirrorJoint(rightLegJoint, "Left Leg", animation.XAxis),
-			animation.NewJoint(
-				"Tail",
-				tailRadius,
-				tailStart,
-				vector3.Up[float64](),
-				vector3.Forward[float64](),
-				animation.NewJoint(
-					"Tip",
-					tailRadius,
-					tailEnd,
-					vector3.Up[float64](),
-					vector3.Forward[float64](),
-				),
-			),
-		),
-		rightArmJoint,
-		animation.MirrorJoint(rightArmJoint, "Left Arm", animation.XAxis),
+	skeleton := check(rig.Attach(
+		chain("spine", buttPosition, hipPosition, headPosition),
+		tail,
+		arm,
+		check(rig.Mirror(arm, vector3.Right[float64](), ".L", ".R")),
+		leg,
+		check(rig.Mirror(leg, vector3.Right[float64](), ".L", ".R")),
 	))
 
-	voxilization := gopher.Voxelize(modeling.PositionAttribute, 20, 0.05)
-	mesh = animation.WeightMeshWithHeatDiffusion(mesh, skeleton, voxilization, 0.05, 100)
+	mesh = check(rig.BindGeodesic(mesh, skeleton, rig.GeodesicParams{
+		VoxelSize:     0.05,
+		Stiffness:     0.2,
+		Inside:        gopher.Float1Functions[modeling.PositionAttribute],
+		MaxInfluences: rig.MaxInfluences,
+	}))
+	mesh = check(rig.SmoothSkin(mesh, 4, 0.5))
 
-	tailWagAnimation := animation.NewSequence("Hip/Butt/Tail/Tip", []animation.Frame[vector3.Float64]{
-		animation.NewFrame(0.1, tailOffset.Add(vector3.Right[float64]().Scale(0.2))),
-		animation.NewFrame(0.2, tailOffset),
-		animation.NewFrame(0.3, tailOffset.Add(vector3.Left[float64]().Scale(0.2))),
-		animation.NewFrame(0.4, tailOffset),
-		animation.NewFrame(0.5, tailOffset.Add(vector3.Right[float64]().Scale(0.2))),
-	})
-
-	animations := []animation.Sequence{
-		tailWagAnimation,
-	}
+	log.Printf("time to rig: %s", time.Since(start))
 
 	err := gltf.SaveBinary("tmp/gopher/gopher.glb", gltf.PolyformScene{
 		Models: []*gltf.PolyformModel{
 			{
-				Name:       "Gopher",
-				Mesh:       &mesh,
-				Skeleton:   &skeleton,
-				Animations: animations,
+				Name:     "Gopher",
+				Mesh:     &mesh,
+				Skeleton: &skeleton,
 			},
 		},
 	}, nil)
 	if err != nil {
 		panic(err)
 	}
+}
+
+func chain(name string, points ...vector3.Float64) rig.Joint {
+	return check(rig.Chain(name, geometry.FrameTRSs(geometry.PathFrames(points, false))))
+}
+
+func check[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
