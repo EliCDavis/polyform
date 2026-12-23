@@ -66,8 +66,7 @@ type PolyformModel struct {
 	// If flag is not set, populating this list will cause the scene writing to fail.
 	GpuInstances []trs.TRS
 
-	// Skins the mesh, which must carry Joint and Weight attributes. Each clip
-	// on its joints is written as an animation.
+	// The mesh must carry Joint and Weight attributes.
 	Skeleton *rig.Joint
 
 	// Emitted from this model's node, so it follows the model's transform.

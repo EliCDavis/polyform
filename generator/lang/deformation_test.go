@@ -18,7 +18,6 @@ func TestDeformationExample(t *testing.T) {
 	testDeformation(t, false)
 }
 
-// Keep explicit uniform baking readable in graphs created before exact composition.
 func TestDeformationUniformDrive(t *testing.T) {
 	testDeformation(t, true)
 }

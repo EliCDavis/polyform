@@ -17,7 +17,7 @@ type MorphAnimationChannelNode struct {
 }
 
 func (MorphAnimationChannelNode) Description() string {
-	return "Move one of a model's morph targets along a curve of weights."
+	return "Moves one of a model's morph targets along a curve of weights."
 }
 
 func (n MorphAnimationChannelNode) Out(out *nodes.StructOutput[PolyformAnimationChannel]) {
@@ -57,7 +57,7 @@ type PivotNode struct {
 }
 
 func (PivotNode) Description() string {
-	return "Wrap a model in an animatable local frame. Target the returned model directly with rotation and scale channels."
+	return "Wraps a model in a parent that rotates and scales about Origin."
 }
 
 func (n PivotNode) Out(out *nodes.StructOutput[*PolyformModel]) {
@@ -76,11 +76,11 @@ func (n PivotNode) Out(out *nodes.StructOutput[*PolyformModel]) {
 type JoinAnimationsNode struct {
 	Name         nodes.Output[string]
 	Clips        []nodes.Output[PolyformAnimation]
-	MergeWithRig nodes.Output[bool]
+	MergeWithRig nodes.Output[bool] `description:"Add the channels to the skeleton clip of the same name."`
 }
 
 func (JoinAnimationsNode) Description() string {
-	return "Join disjoint model channels without resampling. Resolve overlaps before joining."
+	return "Joins the channels of several animations into one."
 }
 
 func (n JoinAnimationsNode) Out(out *nodes.StructOutput[PolyformAnimation]) {

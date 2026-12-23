@@ -277,6 +277,17 @@ func TestBindPartsGivesEachSurfaceToItsOwnChain(t *testing.T) {
 	assert.InDelta(t, 0.5, weightsByJoint(t, bound, 2)[2], 1e-9, "a vertex on both surfaces is shared")
 }
 
+func TestBindPartsMergesPartsThatShareAJoint(t *testing.T) {
+	torso := chain(t, "torso", vector3.New(0., -0.5, 0.), vector3.New(0., 0.5, 0.))
+	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
+		modeling.PositionAttribute: {vector3.Zero[float64]()},
+	}, nil, nil)
+	part := rig.Part{Field: func(vector3.Float64) float64 { return 0 }, Chain: torso}
+	bound, err := rig.BindParts(mesh, torso, rig.PartsParams{Parts: []rig.Part{part, part}, MaxInfluences: 4})
+	require.NoError(t, err)
+	require.NoError(t, rig.ValidateSkin(bound, torso.Count()))
+}
+
 func TestBindPartsRejectsAChainTheSkeletonLacks(t *testing.T) {
 	torso := chain(t, "torso", vector3.New(0., -0.5, 0.), vector3.New(0., 0.5, 0.))
 	other := chain(t, "other", vector3.New(1., 0., 0.), vector3.New(2., 0., 0.))
@@ -289,16 +300,12 @@ func TestBindPartsRejectsAChainTheSkeletonLacks(t *testing.T) {
 	assert.ErrorContains(t, err, "other.0")
 }
 
-func TestSkeletonFramesNodeNamesJointsInOrder(t *testing.T) {
+func TestSkeletonFramesNodeFollowsJointOrder(t *testing.T) {
 	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.))
 	node := nodetest.NewNode(rig.SkeletonFramesNode{Skeleton: nodetest.NewPortValue(limb)})
 	assert.Equal(t, []string{"limb.0", "limb.1"}, nodes.GetNodeOutputPort[[]string](node, "Names").Value())
-}
-
-func TestSkeletonFramesFollowJointOrder(t *testing.T) {
-	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.))
-	frames := limb.Frames()
+	assert.Equal(t, []float64{1, 0}, nodes.GetNodeOutputPort[[]float64](node, "Lengths").Value())
+	frames := nodes.GetNodeOutputPort[[]trs.TRS](node, "Frames").Value()
 	require.Len(t, frames, 2)
-	assert.Equal(t, []float64{1, 0}, limb.Lengths())
-	assert.Equal(t, trs.Position(vector3.New(0., 0., 1.)).Position(), frames[1].Position())
+	assert.Equal(t, vector3.New(0., 0., 1.), frames[1].Position())
 }

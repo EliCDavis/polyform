@@ -35,8 +35,7 @@ type rankMemo struct {
 	rank       liftRank
 }
 
-// A cold output has no inputs to compare. Resolving their identities can
-// execute dynamic ports, even in an unbound subgraph in the editor.
+// Checked before input versions, since resolving those can run dynamic ports.
 func (soc *structOutputCache) hasResult(key string) bool {
 	soc.mu.Lock()
 	defer soc.mu.Unlock()

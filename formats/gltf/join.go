@@ -1,11 +1,7 @@
 package gltf
 
-import (
-	"fmt"
-)
+import "fmt"
 
-// JoinAnimations preserves input key times. Identity is the actual model
-// reference and property, so repeated display names are safe.
 func JoinAnimations(name string, clips []PolyformAnimation, mergeWithRig bool) (PolyformAnimation, error) {
 	out := PolyformAnimation{Name: name, MergeWithRig: mergeWithRig}
 	type key struct {

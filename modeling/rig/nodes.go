@@ -64,7 +64,7 @@ func (AttachNode) Description() string {
 }
 
 func (AttachNode) Keywords() []string {
-	return []string{"parent", "merge"}
+	return []string{"parent"}
 }
 
 func (n AttachNode) Out(out *nodes.StructOutput[Joint]) {
@@ -86,10 +86,6 @@ type MirrorSkeletonNode struct {
 
 func (MirrorSkeletonNode) Description() string {
 	return "Reflects a skeleton and its motion across a plane, renaming its joints."
-}
-
-func (MirrorSkeletonNode) Keywords() []string {
-	return []string{"symmetry"}
 }
 
 func (n MirrorSkeletonNode) Out(out *nodes.StructOutput[Joint]) {
@@ -144,14 +140,14 @@ func (n SkeletonFramesNode) Lengths(out *nodes.StructOutput[[]float64]) {
 type BindSkinNode struct {
 	Mesh          nodes.Output[modeling.Mesh]
 	Skeleton      nodes.Output[Joint]
-	Inside        nodes.Output[sample.Vec3ToFloat] `description:"Negative inside the body; the mesh decides when unset."`
-	VoxelSize     nodes.Output[float64]            `description:"Edge length of the voxels distance is measured through." default:"0.02"`
-	Stiffness     nodes.Output[float64]            `description:"0 to 1; higher keeps each vertex to its nearest bone." default:"0.2"`
-	MaxInfluences nodes.Output[int]                `description:"Joints kept per vertex, 1 to 4." default:"4"`
+	Inside        nodes.Output[sample.Vec3ToFloat] `description:"Negative inside the body, found from the mesh when unset."`
+	VoxelSize     nodes.Output[float64]            `default:"0.02"`
+	Stiffness     nodes.Output[float64]            `description:"0 to 1, how strongly the nearest bone dominates." default:"0.2"`
+	MaxInfluences nodes.Output[int]                `description:"1 to 4." default:"4"`
 }
 
 func (BindSkinNode) Description() string {
-	return "Writes Joint and Weight attributes by measuring the distance from each bone to each vertex through the inside of the body."
+	return "Writes Joint and Weight attributes from each bone's distance to each vertex, measured through the inside of the body."
 }
 
 func (BindSkinNode) Keywords() []string {
@@ -177,7 +173,7 @@ func (n BindSkinNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 type SmoothSkinWeightsNode struct {
 	Mesh       nodes.Output[modeling.Mesh]
 	Iterations nodes.Output[int]     `default:"4"`
-	Amount     nodes.Output[float64] `description:"0 to 1; how far each pass moves weights toward neighbours." default:"0.5"`
+	Amount     nodes.Output[float64] `description:"0 to 1, how far each pass moves toward the neighbours." default:"0.5"`
 }
 
 func (SmoothSkinWeightsNode) Description() string {
@@ -219,11 +215,11 @@ type BindSkinPartsNode struct {
 	Skeleton      nodes.Output[Joint]
 	Parts         []nodes.Output[Part]
 	Blend         nodes.Output[float64] `description:"Distance past a part's surface where its weight fades out." default:"0.05"`
-	MaxInfluences nodes.Output[int]     `description:"Joints kept per vertex, 1 to 4." default:"4"`
+	MaxInfluences nodes.Output[int]     `description:"1 to 4." default:"4"`
 }
 
 func (BindSkinPartsNode) Description() string {
-	return "Writes Joint and Weight attributes by weighting each vertex to the parts whose surface it lies on, split along each part's joints by distance."
+	return "Writes Joint and Weight attributes from the parts whose surface each vertex lies on, split between a part's joints by distance."
 }
 
 func (BindSkinPartsNode) Keywords() []string {

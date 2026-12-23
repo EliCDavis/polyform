@@ -12,7 +12,7 @@ type EditSkinNode struct {
 }
 
 func (EditSkinNode) Description() string {
-	return "Open a bound triangle mesh for editing weights without pruning between steps."
+	return "Reads a mesh's skin into weights that can hold any number of joints per vertex."
 }
 func (n EditSkinNode) Out(out *nodes.StructOutput[SkinWeights]) {
 	if n.Mesh == nil || n.Skeleton == nil {
@@ -25,15 +25,15 @@ func (n EditSkinNode) Out(out *nodes.StructOutput[SkinWeights]) {
 
 type DiffuseSkinNode struct {
 	Skin       nodes.Output[SkinWeights]
-	Mask       nodes.Output[sample.Vec3ToFloat] `description:"Negative inside the editable region. Unset edits the entire surface."`
-	Pins       nodes.Output[sample.Vec3ToFloat] `description:"Negative inside fixed boundary regions."`
-	Fade       nodes.Output[float64]            `default:"0.0" description:"Width of the smooth transition outside Mask."`
-	Amount     nodes.Output[float64]            `default:"0.8" description:"Fraction of inverse-distance neighbor average per pass, from 0 to 1."`
+	Mask       nodes.Output[sample.Vec3ToFloat] `description:"Negative where weights may change, everywhere when unset."`
+	Pins       nodes.Output[sample.Vec3ToFloat] `description:"Negative where weights are held fixed."`
+	Fade       nodes.Output[float64]            `default:"0.0" description:"Distance outside Mask over which the effect fades."`
+	Amount     nodes.Output[float64]            `default:"0.8" description:"0 to 1, how far each pass moves toward the neighbours."`
 	Iterations nodes.Output[int]                `default:"8"`
 }
 
 func (DiffuseSkinNode) Description() string {
-	return "Diffuse all skin weight channels along indexed edges with a spatial mask and fixed pins."
+	return "Spreads every joint's weight along the mesh's edges."
 }
 func (n DiffuseSkinNode) Out(out *nodes.StructOutput[SkinWeights]) {
 	if n.Skin == nil {
@@ -47,18 +47,18 @@ func (n DiffuseSkinNode) Out(out *nodes.StructOutput[SkinWeights]) {
 
 type DiffuseChainNode struct {
 	Skin       nodes.Output[SkinWeights]
-	Mask       nodes.Output[sample.Vec3ToFloat] `description:"Negative inside the editable region. Unset edits the entire surface."`
-	Pins       nodes.Output[sample.Vec3ToFloat] `description:"Negative inside fixed boundary regions."`
-	Fade       nodes.Output[float64]            `default:"0.0" description:"Width of the smooth transition outside Mask."`
-	Amount     nodes.Output[float64]            `default:"0.8" description:"Fraction of inverse-distance neighbor average per pass, from 0 to 1."`
+	Mask       nodes.Output[sample.Vec3ToFloat] `description:"Negative where weights may change, everywhere when unset."`
+	Pins       nodes.Output[sample.Vec3ToFloat] `description:"Negative where weights are held fixed."`
+	Fade       nodes.Output[float64]            `default:"0.0" description:"Distance outside Mask over which the effect fades."`
+	Amount     nodes.Output[float64]            `default:"0.8" description:"0 to 1, how far each pass moves toward the neighbours."`
 	Iterations nodes.Output[int]                `default:"8"`
-	Chain      nodes.Output[Joint]              `description:"The root and descendants to aggregate by joint name."`
-	Support    nodes.Output[string]             `description:"Fallback joint outside the chain, for vertices with no other influences."`
-	Exclude    nodes.Output[sample.Vec3ToFloat] `description:"Remove chain weight inside this field and hold it at zero within the edit mask."`
+	Chain      nodes.Output[Joint]              `description:"Joints to spread as one, matched by name."`
+	Support    nodes.Output[string]             `description:"Joint used where a vertex has none outside the chain."`
+	Exclude    nodes.Output[sample.Vec3ToFloat] `description:"Negative where the chain may hold no weight."`
 }
 
 func (DiffuseChainNode) Description() string {
-	return "Aggregate a chain, diffuse its total contribution, and redistribute it in the original joint proportions."
+	return "Spreads a chain's total weight along the mesh's edges, keeping the proportions between its joints."
 }
 func (n DiffuseChainNode) Out(out *nodes.StructOutput[SkinWeights]) {
 	if n.Skin == nil || n.Chain == nil || n.Support == nil {
@@ -72,12 +72,12 @@ func (n DiffuseChainNode) Out(out *nodes.StructOutput[SkinWeights]) {
 
 type PruneSkinNode struct {
 	Skin          nodes.Output[SkinWeights]
-	Groups        []nodes.Output[Joint] `description:"Disjoint chains. Preserve each active group's total and the remaining joints' combined weight."`
+	Groups        []nodes.Output[Joint] `description:"Chains that each keep their total weight."`
 	MaxInfluences nodes.Output[int]     `default:"4"`
 }
 
 func (PruneSkinNode) Description() string {
-	return "Pack a glTF skin, reserving a slot for every represented group before filling by strength."
+	return "Writes weights to a mesh, keeping the strongest joints of each vertex and at least one from each group."
 }
 func (n PruneSkinNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 	if n.Skin == nil {
@@ -90,14 +90,14 @@ func (n PruneSkinNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 
 type PreviewSkinNode struct {
 	Skin      nodes.Output[SkinWeights]
-	Packed    nodes.Output[modeling.Mesh] `description:"The PruneSkin result for this working skin."`
+	Packed    nodes.Output[modeling.Mesh] `description:"The same skin after pruning."`
 	Clip      nodes.Output[Clip]
 	Phase     nodes.Output[float64] `default:"0.0"`
-	HeatScale nodes.Output[float64] `default:"0.0" description:"Positive enables blue-to-red pruning error colors, red at this displacement in mesh units."`
+	HeatScale nodes.Output[float64] `default:"0.0" description:"Displacement drawn fully red, no colors at 0."`
 }
 
 func (PreviewSkinNode) Description() string {
-	return "Pose the packed weights and optionally map positional error against the unpruned pose."
+	return "Poses a pruned skin, colored by how far pruning moved each vertex."
 }
 func (n PreviewSkinNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 	if n.Skin == nil || n.Packed == nil || n.Clip == nil {

@@ -1239,10 +1239,6 @@ export class ProducerViewManager {
     requestRender();
   }
 
-  private clearSkeleton(): void {
-    this.skeletonOverlay.clear();
-  }
-
   private rebuildSkeleton(): void {
     this.skeletonOverlay.show(this.showSkeleton ? this.producerScene : null);
   }
@@ -1382,7 +1378,7 @@ export class ProducerViewManager {
 
   private cleanProducerScene() {
     this.clearHighlight();
-    this.clearSkeleton();
+    this.skeletonOverlay.clear();
     this.clearAnimation();
     this.morphWeights.clear();
     if (this.producerScene != null) {

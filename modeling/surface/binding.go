@@ -1,5 +1,3 @@
-// Package surface captures triangle correspondence once, independently of the
-// attributes to sample or the deformation to follow. Inputs share a coordinate space.
 package surface
 
 import (
@@ -49,8 +47,6 @@ func basis(u, v vector3.Float64) (frame, error) {
 	return frame{x, z.Cross(x), z}, nil
 }
 
-// BindMesh binds attachment positions in vertex order. It uses the same
-// binding as a path, so the result can drive attributes, skin or morphs.
 func BindMesh(surface, attachment modeling.Mesh, maxDistance float64) (Binding, error) {
 	if !attachment.HasFloat3Attribute(modeling.PositionAttribute) {
 		return Binding{}, fmt.Errorf("missing attachment positions")
@@ -59,7 +55,6 @@ func BindMesh(surface, attachment modeling.Mesh, maxDistance float64) (Binding, 
 	return bind(surface, p.Len(), p.At, maxDistance)
 }
 
-// Bind maps points to the nearest triangles. A zero maximum distance is unbounded.
 func Bind(surface modeling.Mesh, points []vector3.Float64, maxDistance float64) (Binding, error) {
 	return bind(surface, len(points), func(i int) vector3.Float64 { return points[i] }, maxDistance)
 }
@@ -117,7 +112,6 @@ func bind(source modeling.Mesh, count int, point func(int) vector3.Float64, maxD
 	return b, nil
 }
 
-// Interpolate samples a vertex attribute. It does not apply the geometric offset.
 func Interpolate[T any](b Binding, m modeling.Mesh, get func(int) T, mix func([3]T, [3]float64) T) ([]T, error) {
 	if err := b.Validate(m); err != nil {
 		return nil, err
@@ -130,7 +124,6 @@ func Interpolate[T any](b Binding, m modeling.Mesh, get func(int) T, mix func([3
 	return out, nil
 }
 
-// Evaluate reconstructs the attached points on a matching deformed surface.
 func (b Binding) Evaluate(m modeling.Mesh) ([]vector3.Float64, error) {
 	if err := b.Validate(m); err != nil {
 		return nil, err

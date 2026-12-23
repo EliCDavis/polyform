@@ -11,8 +11,6 @@ import (
 	"github.com/EliCDavis/polyform/nodes"
 )
 
-// LayerClip adds an independent baked clip to a copy of the skeleton.
-// Mask selects exact joint names on the overlay. Untracked joints keep their base motion.
 func LayerClip(root rig.Joint, base, overlay, dst rig.Clip, layer motion.Layer, mask []string, count int) (rig.Joint, error) {
 	if err := layer.Validate(); err != nil {
 		return rig.Joint{}, err
@@ -91,12 +89,12 @@ type LayerClipNode struct {
 	Skeleton              nodes.Output[rig.Joint]
 	Base, Overlay, Result nodes.Output[rig.Clip]
 	Layer                 nodes.Output[motion.Layer]
-	Joints                nodes.Output[[]string] `description:"Exact joint names for the overlay. Empty selects all."`
+	Joints                nodes.Output[[]string] `description:"Names of the joints the overlay moves, all when empty."`
 	Samples               nodes.Output[int]      `default:"33"`
 }
 
 func (LayerClipNode) Description() string {
-	return "Bake a named clip by overlaying selected joint rotations, retaining the original skeleton tracks."
+	return "Adds a clip to a skeleton that plays one of its clips over another."
 }
 
 func (n LayerClipNode) Out(out *nodes.StructOutput[rig.Joint]) {

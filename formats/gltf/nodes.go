@@ -114,10 +114,10 @@ type ModelNode struct {
 
 	Light nodes.Output[KHR_LightsPunctual]
 
-	MorphTargets []nodes.Output[morph.Target] `description:"Relative shapes on the mesh's vertex layout, in weight order."`
-	MorphWeights nodes.Output[[]float64]      `description:"Initial weight per morph target. Unset starts all shapes at zero."`
+	MorphTargets []nodes.Output[morph.Target]
+	MorphWeights nodes.Output[[]float64] `description:"Weights to be applied to the morph targets."`
 
-	Skeleton nodes.Output[rig.Joint] `description:"Skins the mesh; each clip on it is written as an animation."`
+	Skeleton nodes.Output[rig.Joint] `description:"Skins the mesh and writes each clip as an animation."`
 }
 
 func (gmnd ModelNode) Description() string {
@@ -152,7 +152,8 @@ func (gmnd ModelNode) Out(out *nodes.Lifted[*PolyformModel]) {
 		func(name string, mesh modeling.Mesh, translation vector3.Float64, rotation quaternion.Quaternion, scale vector3.Float64) *PolyformModel {
 			transform := trs.New(translation, rotation, scale)
 			model := &PolyformModel{
-				MorphTargets: targets, MorphWeights: weights,
+				MorphTargets: targets,
+				MorphWeights: weights,
 				Name:         name,
 				GpuInstances: instances,
 				Material:     material,
@@ -779,7 +780,7 @@ func (node MaterialDispersionExtensionNode) Keywords() []string {
 }
 
 type AnimationNode struct {
-	MergeWithRig nodes.Output[bool] `description:"Append these model channels to the unique rig clip of the same name in this scene."`
+	MergeWithRig nodes.Output[bool] `description:"Add the channels to the skeleton clip of the same name."`
 	Name         nodes.Output[string]
 	Channels     []nodes.Output[PolyformAnimationChannel]
 }

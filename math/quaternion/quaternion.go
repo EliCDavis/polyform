@@ -222,8 +222,6 @@ func FromMatrix(k mat.Matrix4x4) Quaternion {
 	return result.Normalize()
 }
 
-// Slerp interpolates unit rotations along the shorter arc. Antipodal inputs
-// describe the same rotation. Near coincident inputs use normalized linear interpolation.
 func Slerp(a, b Quaternion, t float64) Quaternion {
 	dot := a.Dot(b)
 	if dot < 0 {

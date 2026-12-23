@@ -34,7 +34,7 @@ type EllipsoidNode struct {
 }
 
 func (cn EllipsoidNode) Description() string {
-	return "Ellipsoid field centered on Position; distances are approximate away from the surface."
+	return "An ellipsoid whose distances are approximate away from the surface."
 }
 
 func (cn EllipsoidNode) Field(out *nodes.StructOutput[sample.Vec3ToFloat]) {

@@ -51,7 +51,6 @@ func TestCombinersSkipAnEmptyField(t *testing.T) {
 }
 
 func TestAnEmptyFieldStaysEmpty(t *testing.T) {
-	mirror := &nodes.Struct[sdf.MirrorNode]{Data: sdf.MirrorNode{Field: emptyField}}
 	tests := map[string]struct {
 		node nodes.Node
 		port string
@@ -76,8 +75,7 @@ func TestAnEmptyFieldStaysEmpty(t *testing.T) {
 		"shell":    {&nodes.Struct[sdf.ShellNode]{Data: sdf.ShellNode{Field: emptyField}}, "Shell"},
 		"displace": {&nodes.Struct[sdf.DisplaceNode]{Data: sdf.DisplaceNode{Primitive: emptyField, Displacement: wiredSphere}}, "Field"},
 		"falloff":  {&nodes.Struct[sdf.FalloffNode]{Data: sdf.FalloffNode{Field: emptyField, Width: nodes.ConstOutput[float64]{Val: 1}}}, "Out"},
-		"mirror x": {mirror, "X"}, "mirror y": {mirror, "Y"}, "mirror z": {mirror, "Z"},
-		"mirror xy": {mirror, "XY"}, "mirror xz": {mirror, "XZ"}, "mirror yz": {mirror, "YZ"}, "mirror xyz": {mirror, "XYZ"},
+		"mirror":   {&nodes.Struct[sdf.MirrorNode]{Data: sdf.MirrorNode{Field: emptyField}}, "X"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {

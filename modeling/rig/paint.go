@@ -5,12 +5,11 @@ import (
 	"math"
 	"slices"
 
+	"github.com/EliCDavis/polyform/math/sdf"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/polyform/nodes"
 )
 
-// Paint blends the original weights with field coverage on each part's root.
-// Overlapping fields share the available weight independently of input order.
 func (s SkinWeights) Paint(parts []Part, fade float64) (SkinWeights, error) {
 	if fade < 0 || math.IsNaN(fade) || math.IsInf(fade, 0) {
 		return s, fmt.Errorf("paint fade must be finite and nonnegative")
@@ -34,7 +33,7 @@ func (s SkinWeights) Paint(parts []Part, fade float64) (SkinWeights, error) {
 	for i, row := range s.rows {
 		total := 0.
 		for k, p := range parts {
-			shares[k] = coverage(p.Field(pos.At(i)), fade)
+			shares[k] = sdf.Falloff(p.Field, fade)(pos.At(i))
 			total += shares[k]
 		}
 		if total == 0 {
@@ -53,14 +52,7 @@ func (s SkinWeights) Paint(parts []Part, fade float64) (SkinWeights, error) {
 			if share == 0 {
 				continue
 			}
-			weight := share / math.Max(1, total)
-			j := targets[k]
-			idx := slices.IndexFunc(next, func(a Influence) bool { return a.Joint == j })
-			if idx < 0 {
-				next = append(next, Influence{j, weight})
-			} else {
-				next[idx].Weight += weight
-			}
+			next = addInfluence(next, targets[k], share/math.Max(1, total))
 		}
 		out.rows[i] = next
 	}
@@ -69,12 +61,12 @@ func (s SkinWeights) Paint(parts []Part, fade float64) (SkinWeights, error) {
 
 type PaintWeightsNode struct {
 	Skin  nodes.Output[SkinWeights]
-	Parts []nodes.Output[Part]  `description:"Each field paints the root joint of its SkinPart. Overlaps share weight."`
-	Fade  nodes.Output[float64] `default:"0.0" description:"Smooth transition distance outside the fields."`
+	Parts []nodes.Output[Part]  `description:"Each field paints the first joint of its chain."`
+	Fade  nodes.Output[float64] `default:"0.0" description:"Distance outside the fields over which the paint fades."`
 }
 
 func (PaintWeightsNode) Description() string {
-	return "Paint local joint weights over an editable skin, preserving weights outside the field falloffs."
+	return "Gives the vertices inside each field to a joint, sharing overlaps evenly."
 }
 
 func (n PaintWeightsNode) Out(out *nodes.StructOutput[SkinWeights]) {

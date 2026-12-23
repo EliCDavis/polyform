@@ -32,7 +32,7 @@ type ClipNode struct {
 }
 
 func (ClipNode) Description() string {
-	return "A named animation that chains are animated under, and Phase, evenly spaced values from 0 to 1 across it."
+	return "A named animation, and Phase, evenly spaced values from 0 to 1 across it."
 }
 
 func (n ClipNode) Clip(out *nodes.StructOutput[rig.Clip]) {
@@ -106,13 +106,13 @@ func animate(joint rig.Joint, clip rig.Clip, angles []float64, axis vector3.Floa
 type AnimateChainNode struct {
 	Chain   nodes.Output[rig.Joint]
 	Clip    nodes.Output[rig.Clip]
-	Angles  nodes.Output[[]float64]       `description:"Radians the whole chain bends at each sample of the clip."`
+	Angles  nodes.Output[[]float64]       `description:"Radians the whole chain bends at each sample."`
 	Axis    nodes.Output[vector3.Float64] `description:"Each joint turns about this axis of its own frame." default:"0,1,0"`
-	Falloff nodes.Output[float64]         `description:"-1 to 1; where along the chain the bend gathers."`
+	Falloff nodes.Output[float64]         `description:"-1 to 1, where along the chain the bend gathers."`
 }
 
 func (AnimateChainNode) Description() string {
-	return "Stores a bend over time on a chain's joints under a clip, following each joint's first child."
+	return "Bends a chain over a clip, following each joint's first child."
 }
 
 func (AnimateChainNode) Keywords() []string {

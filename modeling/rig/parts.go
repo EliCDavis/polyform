@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/EliCDavis/polyform/math/sample"
+	"github.com/EliCDavis/polyform/math/sdf"
 	"github.com/EliCDavis/polyform/modeling"
 )
 
@@ -72,13 +73,7 @@ func BindParts(m modeling.Mesh, skeleton Joint, p PartsParams) (modeling.Mesh, e
 				nearest = i
 				nearestDistance = distance
 			}
-			shares[i] = 1
-			if p.Blend > 0 {
-				t := math.Max(0, math.Min(1, 1-distance/p.Blend))
-				shares[i] = t * t * (3 - 2*t)
-			} else if distance > 0 {
-				shares[i] = 0
-			}
+			shares[i] = sdf.Falloff(part.Field, p.Blend)(position)
 			total += shares[i]
 		}
 		if total == 0 {
@@ -95,8 +90,7 @@ func BindParts(m modeling.Mesh, skeleton Joint, p PartsParams) (modeling.Mesh, e
 				distances[j] = boneDistance(joints[joint], position)
 			}
 			for _, influence := range limit(falloff(partJoints[i], distances, 1e-9, chainPower), len(distances)) {
-				influence.Weight *= share / total
-				influences[v] = append(influences[v], influence)
+				influences[v] = addInfluence(influences[v], influence.Joint, influence.Weight*share/total)
 			}
 		}
 	}

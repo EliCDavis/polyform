@@ -36,8 +36,7 @@ func Chain(name string, frames []trs.TRS) (Joint, error) {
 		return Joint{}, errors.New("a joint chain needs at least one frame")
 	}
 
-	// A frame at a corner faces between its two segments, so each is turned
-	// the rest of the way to put the next joint on its +Z.
+	// A frame at a corner faces between its two segments, not at the next joint.
 	rests := make([]trs.TRS, len(frames))
 	for i, frame := range frames {
 		rests[i] = frame

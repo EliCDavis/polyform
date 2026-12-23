@@ -10,8 +10,6 @@ import (
 	"github.com/EliCDavis/vector/vector3"
 )
 
-// Curve is a piecewise linear scalar signal, in seconds. Sample it at a
-// pose parameter instead of time to use it as a corrective driver.
 type Curve []Frame[float64]
 
 func Keyframes[T any](times []float64, values []T) ([]Frame[T], error) {
@@ -40,7 +38,6 @@ func validate[T any](keys []Frame[T]) error {
 	return nil
 }
 
-// Times returns the ordered union of the input key times.
 func Times[T any](tracks ...[]Frame[T]) ([]float64, error) {
 	var times []float64
 	for _, track := range tracks {
@@ -55,8 +52,7 @@ func Times[T any](tracks ...[]Frame[T]) ([]float64, error) {
 	return slices.Compact(times), nil
 }
 
-// Sample holds the endpoint values outside the key range. Keys must be
-// nonempty and ordered, as returned by Keyframes.
+// Keys must be nonempty and in time order.
 func Sample[T any](keys []Frame[T], t float64, mix func(T, T, float64) T) T {
 	i := sort.Search(len(keys), func(i int) bool { return keys[i].time >= t })
 	if i == 0 {
@@ -71,8 +67,6 @@ func Sample[T any](keys []Frame[T], t float64, mix func(T, T, float64) T) T {
 
 func Linear(a, b, t float64) float64 { return a + (b-a)*t }
 
-// Validate checks the scalar values as well as the domain. Parameters can
-// be negative, for example when a curve is driven by a signed angle.
 func (c Curve) Validate() error {
 	if err := validate(c); err != nil {
 		return err
@@ -85,10 +79,8 @@ func (c Curve) Validate() error {
 	return nil
 }
 
-// At holds the first and last values outside a nonempty curve's domain.
 func (c Curve) At(t float64) float64 { return Sample(c, t, Linear) }
 
-// Map transforms the values of a track while retaining its key times.
 func Map[A, B any](keys []Frame[A], f func(A) B) []Frame[B] {
 	out := make([]Frame[B], len(keys))
 	for i, k := range keys {

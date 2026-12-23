@@ -1,4 +1,3 @@
-// A flexible shell carries a separate raised marker through a deformation.
 base := primitives.UvSphere(Radius: 1, Columns: 32, Rows: 20)
 wide := primitives.UvSphere(Radius: 1.22, Columns: 32, Rows: 20)
 lift := meshops.TranslateAttribute3D(Mesh: base, Amount: (0,0.28,0))

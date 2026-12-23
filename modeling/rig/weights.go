@@ -6,12 +6,12 @@ import (
 	"slices"
 
 	"github.com/EliCDavis/polyform/math/sample"
+	"github.com/EliCDavis/polyform/math/sdf"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/vector/vector3"
 )
 
-// SkinWeights holds an unpruned edit between the bind and glTF packing steps.
-// Operations share immutable rows outside the edited region.
+// Copies share rows, so replace a row rather than writing into it.
 type SkinWeights struct {
 	mesh modeling.Mesh
 	root Joint
@@ -46,23 +46,11 @@ func EditSkin(m modeling.Mesh, root Joint) (SkinWeights, error) {
 	return SkinWeights{m, root, rows}, nil
 }
 
-// WeightRegion uses negative-inside fields. Fade extends outside Mask.
-// Pins are fixed boundary samples. Disconnected components never exchange weights.
+// Mask and Pins are negative inside.
 type WeightRegion struct {
 	Mask, Pins   sample.Vec3ToFloat
 	Fade, Amount float64
 	Iterations   int
-}
-
-func coverage(d, fade float64) float64 {
-	if d <= 0 {
-		return 1
-	}
-	if d >= fade {
-		return 0
-	}
-	t := d / fade
-	return 1 - t*t*(3-2*t)
 }
 
 type link struct {
@@ -71,6 +59,7 @@ type link struct {
 }
 type stencil struct {
 	vertex    int
+	twins     []int
 	rate      float64
 	neighbors []link
 }
@@ -80,16 +69,25 @@ func (s SkinWeights) region(r WeightRegion) ([]stencil, error) {
 		return nil, fmt.Errorf("expected amount in [0,1], nonnegative fade and iterations")
 	}
 	pos := s.mesh.Float3Attribute(modeling.PositionAttribute)
+	first := firstAtPosition(s.mesh)
+	mask := sdf.Falloff(r.Mask, r.Fade)
 	active := make([]int, len(s.rows))
 	var work []stencil
-	for i := range active {
+	for i, f := range first {
+		if f != i {
+			if active[f] > 0 {
+				w := &work[active[f]-1]
+				w.twins = append(w.twins, i)
+			}
+			continue
+		}
 		p := pos.At(i)
 		if r.Pins != nil && r.Pins(p) <= 0 {
 			continue
 		}
 		k := 1.
 		if r.Mask != nil {
-			k = coverage(r.Mask(p), r.Fade)
+			k = mask(p)
 		}
 		if k > 0 {
 			work = append(work, stencil{vertex: i, rate: k * r.Amount})
@@ -100,9 +98,9 @@ func (s SkinWeights) region(r WeightRegion) ([]stencil, error) {
 	indices := s.mesh.Indices()
 	for t := 0; t+2 < indices.Len(); t += 3 {
 		for j := range 3 {
-			a := active[indices.At(t+j)] - 1
+			a := active[first[indices.At(t+j)]] - 1
 			if a >= 0 {
-				adj[a] = append(adj[a], indices.At(t+(j+1)%3), indices.At(t+(j+2)%3))
+				adj[a] = append(adj[a], first[indices.At(t+(j+1)%3)], first[indices.At(t+(j+2)%3)])
 			}
 		}
 	}
@@ -125,6 +123,14 @@ func (s SkinWeights) region(r WeightRegion) ([]stencil, error) {
 	return work, nil
 }
 
+func shareWithTwins(work []stencil, rows [][]Influence) {
+	for _, w := range work {
+		for _, twin := range w.twins {
+			rows[twin] = rows[w.vertex]
+		}
+	}
+}
+
 func relax(work []stencil, values []float64, steps int) {
 	next := make([]float64, len(work))
 	for range steps {
@@ -144,7 +150,6 @@ func relax(work []stencil, values []float64, steps int) {
 	}
 }
 
-// Diffuse relaxes each joint channel without discarding small influences.
 func (s SkinWeights) Diffuse(r WeightRegion) (SkinWeights, error) {
 	work, err := s.region(r)
 	if err != nil {
@@ -188,12 +193,12 @@ func (s SkinWeights) Diffuse(r WeightRegion) (SkinWeights, error) {
 			}
 		}
 	}
+	shareWithTwins(work, rows)
 	s.rows = rows
 	return s, nil
 }
 
-// Resolve selectors by name, since an attached chain's local indices differ
-// from its indices in the complete skeleton. Group zero is the complement.
+// Matched by name: a chain's own joint indices differ from the skeleton's.
 func (s SkinWeights) groups(chains []Joint) ([]int, map[string]int, error) {
 	joints, _ := s.root.Flatten()
 	names := make(map[string]int, len(joints))
@@ -220,9 +225,6 @@ func (s SkinWeights) groups(chains []Joint) ([]int, map[string]int, error) {
 	return groups, names, nil
 }
 
-// DiffuseChain solves a single aggregate channel. Exclude is a hard zero
-// boundary inside the edit mask. Support receives newly created complement
-// weight on vertices formerly owned entirely by the selected chain.
 func (s SkinWeights) DiffuseChain(chain Joint, support string, r WeightRegion, exclude sample.Vec3ToFloat) (SkinWeights, error) {
 	group, names, err := s.groups([]Joint{chain})
 	if err != nil {
@@ -275,13 +277,11 @@ func (s SkinWeights) DiffuseChain(chain Joint, support string, r WeightRegion, e
 		}
 		rows[i] = row
 	}
+	shareWithTwins(work, rows)
 	s.rows = rows
 	return s, nil
 }
 
-// Prune reserves one slot per present group, including the complement.
-// Remaining slots go to the strongest remaining weights. Preserve each
-// group's original mass when normalizing its survivors.
 func (s SkinWeights) Prune(chains []Joint, slots int) (modeling.Mesh, error) {
 	if slots < 1 || slots > MaxInfluences {
 		return s.mesh, fmt.Errorf("expected 1 to %d influence slots", MaxInfluences)
@@ -337,7 +337,6 @@ func (s SkinWeights) Prune(chains []Joint, slots int) (modeling.Mesh, error) {
 	return WriteSkin(s.mesh, rows, slots), nil
 }
 
-// Preview compares the packed deformation to the full working weights.
 func (s SkinWeights) Preview(packed modeling.Mesh, clip Clip, phase, heatScale float64) (modeling.Mesh, error) {
 	if !packed.HasFloat3Attribute(modeling.PositionAttribute) || packed.Float3Attribute(modeling.PositionAttribute).Len() != len(s.rows) || packed.AttributeLength() != len(s.rows) {
 		return packed, fmt.Errorf("preview requires matching vertices")

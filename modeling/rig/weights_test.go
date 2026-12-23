@@ -93,3 +93,25 @@ func TestPruningHeatMeasuresPosedDistance(t *testing.T) {
 	_, err = EditSkin(m.SetIndices([]int{0, 1, 90}), s.root)
 	require.Error(t, err)
 }
+
+func TestDiffuseMovesCoincidentVerticesTogether(t *testing.T) {
+	root := editFixture(t).root
+	v := vector3.New[float64]
+	m := modeling.NewTriangleMesh([]int{0, 1, 2, 3, 5, 4}).SetFloat3Attribute(modeling.PositionAttribute,
+		[]vector3.Float64{v(-1, 0, 0), v(0, 0, 0), v(0, 1, 0), v(1, 0, 0), v(0, 0, 0), v(0, 1, 0)})
+	m = WriteSkin(m, [][]Influence{{{0, 1}}, {{0, 1}}, {{0, 1}}, {{1, 1}}, {{0, 1}}, {{0, 1}}}, 4)
+	s, err := EditSkin(m, root)
+	require.NoError(t, err)
+	r := WeightRegion{Amount: .5, Iterations: 3}
+
+	all, err := s.Diffuse(r)
+	require.NoError(t, err)
+	require.Len(t, all.rows[1], 2)
+	require.Equal(t, all.rows[1], all.rows[4])
+	require.Equal(t, all.rows[2], all.rows[5])
+
+	chain, err := s.DiffuseChain(Joint{Name: "j.1"}, "j.0", r, nil)
+	require.NoError(t, err)
+	require.Len(t, chain.rows[1], 2)
+	require.Equal(t, chain.rows[1], chain.rows[4])
+}

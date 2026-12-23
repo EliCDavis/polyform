@@ -28,7 +28,7 @@ func sampleValues[T any](out *nodes.Lifted[[]T], in attributeInputs, read func(B
 type SampleAttribute1DNode attributeInputs
 
 func (SampleAttribute1DNode) Description() string {
-	return "Interpolate a continuous 1D vertex attribute at captured surface locations."
+	return "Reads a 1D attribute of the surface at each bound point."
 }
 
 func (n SampleAttribute1DNode) Out(out *nodes.Lifted[[]float64]) {
@@ -38,7 +38,7 @@ func (n SampleAttribute1DNode) Out(out *nodes.Lifted[[]float64]) {
 type SampleAttribute2DNode attributeInputs
 
 func (SampleAttribute2DNode) Description() string {
-	return "Interpolate a continuous 2D vertex attribute at captured surface locations."
+	return "Reads a 2D attribute of the surface at each bound point."
 }
 
 func (n SampleAttribute2DNode) Out(out *nodes.Lifted[[]vector2.Float64]) {
@@ -48,7 +48,7 @@ func (n SampleAttribute2DNode) Out(out *nodes.Lifted[[]vector2.Float64]) {
 type SampleAttribute3DNode attributeInputs
 
 func (SampleAttribute3DNode) Description() string {
-	return "Interpolate a continuous 3D vertex attribute at captured surface locations."
+	return "Reads a 3D attribute of the surface at each bound point."
 }
 
 func (n SampleAttribute3DNode) Out(out *nodes.Lifted[[]vector3.Float64]) {
@@ -58,7 +58,7 @@ func (n SampleAttribute3DNode) Out(out *nodes.Lifted[[]vector3.Float64]) {
 type SampleAttribute4DNode attributeInputs
 
 func (SampleAttribute4DNode) Description() string {
-	return "Interpolate a continuous 4D vertex attribute at captured surface locations."
+	return "Reads a 4D attribute of the surface at each bound point."
 }
 
 func (n SampleAttribute4DNode) Out(out *nodes.Lifted[[]vector4.Float64]) {

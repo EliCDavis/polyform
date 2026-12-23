@@ -69,8 +69,7 @@ func (g solidGrid) fillFromMesh(m modeling.Mesh) {
 	indices := m.Indices()
 	crossings := make([][]float64, g.dims.Y()*g.dims.Z())
 
-	// Rays run along +X through each column of cells. The offset keeps them
-	// off the edges that triangles on a grid-aligned mesh share.
+	// Offset keeps rays off the edges that triangles on a grid-aligned mesh share.
 	offset := g.size * 1.3e-4
 	column := func(v float64, origin float64) float64 { return (v-origin-offset)/g.size - 0.5 }
 

@@ -128,8 +128,7 @@ func holdWeight(a, b, t float64) float64 {
 	return b
 }
 
-// mergeMorphChannels packs each model's morph channels into the one weights
-// channel glTF allows per node, at the position of the model's first.
+// glTF allows one weights channel per node.
 func mergeMorphChannels(channels []PolyformAnimationChannel) ([]PolyformAnimationChannel, error) {
 	groups := make(map[*PolyformModel][]PolyformAnimationChannel)
 	for _, ch := range channels {

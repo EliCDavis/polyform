@@ -117,6 +117,40 @@ func TestWrite_MergeModelChannelsWithRig(t *testing.T) {
 	require.ErrorContains(t, gltf.WriteText(scene, &buf, nil), "duplicate channel")
 }
 
+func TestWrite_ModelsSharingASkeletonShareItsClips(t *testing.T) {
+	body, limb := skinnedLimb(t)
+	sleeve := &gltf.PolyformModel{Name: "sleeve", Mesh: body.Mesh, Skeleton: &limb}
+
+	var buf bytes.Buffer
+	require.NoError(t, gltf.WriteText(gltf.PolyformScene{Models: []*gltf.PolyformModel{body, sleeve}}, &buf, nil))
+	doc, err := gltf.ParseGLTF(&buf)
+	require.NoError(t, err)
+
+	require.Len(t, doc.Skins, 2)
+	require.Len(t, doc.Animations, 1)
+	require.Len(t, doc.Animations[0].Channels, 4)
+	for i, channel := range doc.Animations[0].Channels {
+		assert.Equal(t, i, channel.Sampler)
+		assert.Equal(t, doc.Skins[i/2].Joints[i%2], *channel.Target.Node)
+	}
+}
+
+func TestWrite_AnimatingAModelOutsideTheSceneFails(t *testing.T) {
+	scene := gltf.PolyformScene{
+		Models: []*gltf.PolyformModel{{Name: "inside"}},
+		Animations: []gltf.PolyformAnimation{{Name: "move", Channels: []gltf.PolyformAnimationChannel{{
+			Target:     &gltf.PolyformModel{Name: "outside"},
+			TargetPath: gltf.AnimationChannelTargetPath_TRANSLATION,
+			Sampler: gltf.PolyformAnimationSampler{
+				Interpolation: gltf.AnimationSamplerInterpolation_LINEAR,
+				Times:         []float64{0},
+				Data:          gltf.Vector3AnimationSamplerData{vector3.Zero[float64]()},
+			},
+		}}}},
+	}
+	assert.ErrorContains(t, gltf.WriteText(scene, &bytes.Buffer{}, nil), `"outside"`)
+}
+
 func TestWrite_SkeletonWithoutSkinWeightsFails(t *testing.T) {
 	model, limb := skinnedLimb(t)
 	bare := primitives.Cube{Width: 0.4, Height: 0.4, Depth: 2}.Welded()

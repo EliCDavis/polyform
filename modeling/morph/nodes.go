@@ -27,7 +27,7 @@ type TargetNode struct {
 }
 
 func (TargetNode) Description() string {
-	return "Capture a relative shape on the same indexed vertex layout."
+	return "The change from one mesh to another with the same vertices and faces."
 }
 
 func (n TargetNode) Out(out *nodes.StructOutput[Target]) {
@@ -52,7 +52,7 @@ type ApplyNode struct {
 }
 
 func (ApplyNode) Description() string {
-	return "Blend relative shapes in the order of the supplied weights."
+	return "Moves a mesh by each target times its weight."
 }
 
 func (n ApplyNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
@@ -98,7 +98,7 @@ type MaskNode struct {
 }
 
 func (MaskNode) Description() string {
-	return "Multiply target deltas by a scalar field evaluated at rest positions."
+	return "Scales a target by a field sampled at the undeformed vertices."
 }
 
 func (n MaskNode) Out(out *nodes.StructOutput[Target]) {
@@ -115,11 +115,11 @@ type MirrorNode struct {
 	Target         nodes.Output[Target]
 	Name           nodes.Output[string]
 	Origin, Normal nodes.Output[vector3.Float64]
-	MaxDistance    nodes.Output[float64]
+	MaxDistance    nodes.Output[float64] `description:"Fail past this distance from the mesh, 0 is unlimited."`
 }
 
 func (MirrorNode) Description() string {
-	return "Reflect displacements using the closest point at each mirrored rest position. MaxDistance zero permits any distance."
+	return "Reflects a target across a plane."
 }
 
 func (n MirrorNode) Out(out *nodes.StructOutput[Target]) {

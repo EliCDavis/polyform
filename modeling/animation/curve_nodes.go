@@ -12,14 +12,11 @@ type FloatCurveNode struct {
 }
 
 func (FloatCurveNode) Description() string {
-	return "Piecewise linear values at strictly increasing times. Outside this interval the nearest endpoint is held."
+	return "Values at increasing times, linear between them and held past the ends."
 }
 
 func (n FloatCurveNode) Out(out *nodes.StructOutput[Curve]) {
-	if n.Times == nil {
-		return
-	}
-	if n.Values == nil {
+	if n.Times == nil || n.Values == nil {
 		return
 	}
 	a, err := Keyframes(nodes.GetOutputValue(out, n.Times), nodes.GetOutputValue(out, n.Values))
@@ -40,14 +37,11 @@ type SampleCurveNode struct {
 }
 
 func (SampleCurveNode) Description() string {
-	return "Sample a curve by time or by a scalar pose parameter."
+	return "The value of a curve at a time."
 }
 
 func (n SampleCurveNode) Out(out *nodes.StructOutput[float64]) {
-	if n.Curve == nil {
-		return
-	}
-	if n.Time == nil {
+	if n.Curve == nil || n.Time == nil {
 		return
 	}
 	c := nodes.GetOutputValue(out, n.Curve)
@@ -66,20 +60,11 @@ type AngleAxisNode struct {
 }
 
 func (AngleAxisNode) Description() string {
-	return "Map scalar keys to local rotations between two angles in radians. Keep each step shorter than half a turn."
+	return "Turns a curve into rotations about an axis, From at 0 and To at 1, in radians."
 }
 
 func (n AngleAxisNode) Out(out *nodes.StructOutput[[]Frame[quaternion.Quaternion]]) {
-	if n.Curve == nil {
-		return
-	}
-	if n.Axis == nil {
-		return
-	}
-	if n.From == nil {
-		return
-	}
-	if n.To == nil {
+	if n.Curve == nil || n.Axis == nil || n.From == nil || n.To == nil {
 		return
 	}
 	a, err := nodes.GetOutputValue(out, n.Curve).AngleAxis(nodes.GetOutputValue(out, n.Axis), nodes.GetOutputValue(out, n.From), nodes.GetOutputValue(out, n.To))
@@ -94,17 +79,11 @@ type VectorFramesNode struct {
 }
 
 func (VectorFramesNode) Description() string {
-	return "Map scalar keys to vectors, for translation or scale."
+	return "Turns a curve into vectors, From at 0 and To at 1."
 }
 
 func (n VectorFramesNode) Out(out *nodes.StructOutput[[]Frame[vector3.Float64]]) {
-	if n.Curve == nil {
-		return
-	}
-	if n.From == nil {
-		return
-	}
-	if n.To == nil {
+	if n.Curve == nil || n.From == nil || n.To == nil {
 		return
 	}
 	a, b := nodes.GetOutputValue(out, n.From), nodes.GetOutputValue(out, n.To)
@@ -117,14 +96,11 @@ type RotationKeysNode struct {
 }
 
 func (RotationKeysNode) Description() string {
-	return "Author quaternion frames with individual key times in seconds."
+	return "Rotation frames at individual times in seconds."
 }
 
 func (n RotationKeysNode) Out(out *nodes.StructOutput[[]Frame[quaternion.Quaternion]]) {
-	if n.Times == nil {
-		return
-	}
-	if n.Values == nil {
+	if n.Times == nil || n.Values == nil {
 		return
 	}
 	a, err := Keyframes(nodes.GetOutputValue(out, n.Times), nodes.GetOutputValue(out, n.Values))
@@ -138,14 +114,11 @@ type VectorKeysNode struct {
 }
 
 func (VectorKeysNode) Description() string {
-	return "Author vector frames with individual key times in seconds."
+	return "Vector frames at individual times in seconds."
 }
 
 func (n VectorKeysNode) Out(out *nodes.StructOutput[[]Frame[vector3.Float64]]) {
-	if n.Times == nil {
-		return
-	}
-	if n.Values == nil {
+	if n.Times == nil || n.Values == nil {
 		return
 	}
 	a, err := Keyframes(nodes.GetOutputValue(out, n.Times), nodes.GetOutputValue(out, n.Values))
@@ -156,12 +129,12 @@ func (n VectorKeysNode) Out(out *nodes.StructOutput[[]Frame[vector3.Float64]]) {
 type DriveNode struct {
 	Input    nodes.Output[Curve]
 	Response nodes.Output[Curve]
-	Duration nodes.Output[float64] `description:"Zero preserves exact keys. Positive values bake uniformly from zero to this time."`
-	Samples  nodes.Output[int]     `default:"33" description:"Sample count for a positive Duration."`
+	Duration nodes.Output[float64] `description:"Seconds to bake evenly spaced keys over, exact keys at 0."`
+	Samples  nodes.Output[int]     `default:"33"`
 }
 
 func (DriveNode) Description() string {
-	return "Evaluate Response at the value of Input. Preserves the input keys and each crossing of a response key."
+	return "Looks up the value of Input on the Response curve at every moment."
 }
 
 func (n DriveNode) Out(out *nodes.StructOutput[Curve]) {

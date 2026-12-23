@@ -9,9 +9,6 @@ import (
 	"github.com/EliCDavis/vector/vector3"
 )
 
-// Mirror reflects displacement vectors across a plane. Correspondence comes
-// from sampling the reflected rest positions, so the mesh need not have
-// symmetric indices. Use maxDistance to reject unmatched regions.
 func Mirror(name string, t Target, origin, normal vector3.Float64, maxDistance float64) (Target, error) {
 	if !(normal.LengthSquared() > 0) || math.IsInf(normal.LengthSquared(), 0) {
 		return Target{}, fmt.Errorf("invalid mirror normal")

@@ -5,9 +5,7 @@ import (
 	"sort"
 )
 
-// Drive composes two piecewise linear curves exactly. The result changes
-// slope at input keys and wherever a segment crosses a response key.
-// Only the input domain represents time. The response domain is a value.
+// Times in response are values of input, not seconds.
 func Drive(input, response Curve) (Curve, error) {
 	if err := input.Validate(); err != nil {
 		return nil, fmt.Errorf("input: %w", err)

@@ -19,6 +19,31 @@ type Influence struct {
 	Weight float64
 }
 
+func addInfluence(row []Influence, joint int, weight float64) []Influence {
+	for i := range row {
+		if row[i].Joint == joint {
+			row[i].Weight += weight
+			return row
+		}
+	}
+	return append(row, Influence{Joint: joint, Weight: weight})
+}
+
+// Flat-shaded meshes and UV seams repeat a position, and those vertices must keep equal weights.
+func firstAtPosition(m modeling.Mesh) []int {
+	positions := m.Float3Attribute(modeling.PositionAttribute)
+	first := make([]int, positions.Len())
+	seen := make(map[vector3.Float64]int)
+	for v := range first {
+		p := positions.At(v)
+		if _, ok := seen[p]; !ok {
+			seen[p] = v
+		}
+		first[v] = seen[p]
+	}
+	return first
+}
+
 func limit(influences []Influence, max int) []Influence {
 	max = min(MaxInfluences, max)
 	if max < 1 {
@@ -123,22 +148,8 @@ func SmoothSkin(m modeling.Mesh, iterations int, amount float64) (modeling.Mesh,
 	}
 	amount = math.Max(0, math.Min(1, amount))
 
-	// Marched and flat-shaded meshes repeat a position per face, so weights
-	// are shared by position, not by vertex index.
-	positions := m.Float3Attribute(modeling.PositionAttribute)
-	groupOf := make([]int, positions.Len())
-	groups := make(map[vector3.Float64]int)
-	for v := range groupOf {
-		p := positions.At(v)
-		group, ok := groups[p]
-		if !ok {
-			group = len(groups)
-			groups[p] = group
-		}
-		groupOf[v] = group
-	}
-
-	weights := make([]map[int]float64, len(groups))
+	groupOf := firstAtPosition(m)
+	weights := make([]map[int]float64, len(groupOf))
 	for v, vertex := range influences {
 		if weights[groupOf[v]] != nil {
 			continue
@@ -149,7 +160,7 @@ func SmoothSkin(m modeling.Mesh, iterations int, amount float64) (modeling.Mesh,
 		}
 	}
 
-	neighbours := make([][]int, len(groups))
+	neighbours := make([][]int, len(groupOf))
 	indices := m.Indices()
 	for t := 0; t+2 < indices.Len(); t += 3 {
 		tri := [3]int{groupOf[indices.At(t)], groupOf[indices.At(t+1)], groupOf[indices.At(t+2)]}

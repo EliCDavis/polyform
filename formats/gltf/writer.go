@@ -53,6 +53,7 @@ type Writer struct {
 
 	skins      []Skin
 	animations []Animation
+	rigClips   map[rig.Clip]int
 
 	textures []Texture
 	images   []Image
@@ -486,6 +487,14 @@ func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) e
 		return fmt.Errorf("animation %q: %w", animation.Name, err)
 	}
 	animation.Channels = channels
+	for _, ch := range channels {
+		if ch.Target == nil {
+			return fmt.Errorf("animation %q has a channel with no target", animation.Name)
+		}
+		if _, ok := w.modelIndices[ch.Target]; !ok {
+			return fmt.Errorf("animation %q moves model %q, which is not in the scene", animation.Name, ch.Target.Name)
+		}
+	}
 	var match *Animation
 	if animation.MergeWithRig {
 		for i := range rigs {
@@ -508,11 +517,7 @@ func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) e
 			seen[targetKey{*ch.Target.Node, ch.Target.Path}] = true
 		}
 		for _, ch := range animation.Channels {
-			index, ok := w.modelIndices[ch.Target]
-			if !ok {
-				return fmt.Errorf("unknown model for rig clip %q", animation.Name)
-			}
-			key := targetKey{index, ch.TargetPath}
+			key := targetKey{w.modelIndices[ch.Target], ch.TargetPath}
 			if seen[key] {
 				return fmt.Errorf("duplicate channel in rig clip %q", animation.Name)
 			}
@@ -527,11 +532,6 @@ func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) e
 		Samplers: make([]AnimationSampler, 0),
 	}
 	for i, channel := range animation.Channels {
-		if channel.TargetPath == AnimationChannelTargetPath_WEIGHTS {
-			if _, ok := w.modelIndices[channel.Target]; !ok {
-				return fmt.Errorf("missing morph animation target")
-			}
-		}
 		samplerIndex := len(anim.Samplers)
 		anim.Samplers = append(anim.Samplers, AnimationSampler{
 			Interpolation: channel.Sampler.Interpolation,
@@ -562,6 +562,7 @@ func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) e
 
 func (w *Writer) AddScene(scene PolyformScene) error {
 	rigStart := len(w.animations)
+	w.rigClips = make(map[rig.Clip]int)
 
 	sceneNodes := make([]GltfId, 0)
 
@@ -762,7 +763,8 @@ func (w *Writer) getOrAddMeshIndex(model *PolyformModel) (meshIndex int, err err
 		ChildOfRootProperty: ChildOfRootProperty{Name: model.Name, Property: Property{Extras: extras}},
 		Primitives: []Primitive{
 			{
-				Targets: targets, Indices: &indicesIndex,
+				Targets:    targets,
+				Indices:    &indicesIndex,
 				Attributes: primitiveAttributes,
 				Material:   matIndex,
 				Mode:       mode,
@@ -1277,6 +1279,10 @@ func (w *Writer) addSkin(skeleton rig.Joint) (skin GltfId, root GltfId, err erro
 
 	for _, clip := range skeleton.Clips() {
 		animation := Animation{ChildOfRootProperty: ChildOfRootProperty{Name: clip.Name}}
+		index, shared := w.rigClips[clip]
+		if shared {
+			animation = w.animations[index]
+		}
 		for i, joint := range joints {
 			rotations, _ := joint.Track(clip)
 			if len(rotations) == 0 {
@@ -1303,7 +1309,10 @@ func (w *Writer) addSkin(skeleton rig.Joint) (skin GltfId, root GltfId, err erro
 				Output:        values.Write(w),
 			})
 		}
-		if len(animation.Channels) > 0 {
+		if shared {
+			w.animations[index] = animation
+		} else if len(animation.Channels) > 0 {
+			w.rigClips[clip] = len(w.animations)
 			w.animations = append(w.animations, animation)
 		}
 	}

@@ -8,8 +8,6 @@ import (
 	"github.com/EliCDavis/polyform/nodes"
 )
 
-// TransferWeights merges contributions by joint before truncation. Preserve
-// first-seen order so that equal weights always get the same slots.
 func TransferWeights(source, destination modeling.Mesh, b surface.Binding) (modeling.Mesh, error) {
 	if !destination.HasFloat3Attribute(modeling.PositionAttribute) || destination.Float3Attribute(modeling.PositionAttribute).Len() != b.Len() {
 		return modeling.Mesh{}, fmt.Errorf("expected %d destination vertices", b.Len())
@@ -22,18 +20,9 @@ func TransferWeights(source, destination modeling.Mesh, b surface.Binding) (mode
 		var result []Influence
 		for i, row := range rows {
 			for _, inf := range row {
-				weight := inf.Weight * w[i]
-				if weight <= 0 {
-					continue
+				if weight := inf.Weight * w[i]; weight > 0 {
+					result = addInfluence(result, inf.Joint, weight)
 				}
-				j := 0
-				for j < len(result) && result[j].Joint != inf.Joint {
-					j++
-				}
-				if j == len(result) {
-					result = append(result, Influence{Joint: inf.Joint})
-				}
-				result[j].Weight += weight
 			}
 		}
 		return result
@@ -55,7 +44,7 @@ type TransferWeightsNode struct {
 }
 
 func (TransferWeightsNode) Description() string {
-	return "Transfer skin weights across a surface binding, merging joint influences before packing."
+	return "Copies skin weights from a surface to a mesh bound to it."
 }
 
 func (n TransferWeightsNode) Out(out *nodes.StructOutput[modeling.Mesh]) {

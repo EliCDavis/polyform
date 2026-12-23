@@ -1,5 +1,3 @@
-// Package morph describes relative shape changes on a fixed vertex layout.
-// It has no dependency on a renderer, skeleton or animation format.
 package morph
 
 import (
@@ -11,8 +9,7 @@ import (
 	"github.com/EliCDavis/vector/vector3"
 )
 
-// Target stores deltas in the vertex order of its reference mesh.
-// Treat its slices as immutable when sharing it across graph branches.
+// Copies share these slices, so never write to them.
 type Target struct {
 	Name      string
 	Positions []vector3.Float64
@@ -54,8 +51,6 @@ func sameTopology(a, b modeling.Mesh) error {
 	return nil
 }
 
-// Between assumes the same vertex identities. Matching indices cannot prove
-// correspondence if the two inputs were independently generated.
 func Between(name string, base, shape modeling.Mesh) (Target, error) {
 	if err := sameTopology(base, shape); err != nil {
 		return Target{}, err
@@ -92,7 +87,6 @@ func (t Target) Validate(base modeling.Mesh) error {
 	return nil
 }
 
-// Mask scales individual displacements in reference space without changing the input.
 func (t Target) Mask(weight func(vector3.Float64) float64) Target {
 	p := t.base.Float3Attribute(modeling.PositionAttribute)
 	out := t
@@ -149,8 +143,6 @@ func Apply(base modeling.Mesh, targets []Target, weights []float64) (modeling.Me
 	return result, nil
 }
 
-// Transfer bakes the attachment's motion at full target weight. Intermediate
-// morph weights interpolate linearly, including any rotated offset.
 func Transfer(t Target, b surface.Binding, attachment modeling.Mesh) (Target, error) {
 	if !attachment.HasFloat3Attribute(modeling.PositionAttribute) || b.Len() != attachment.Float3Attribute(modeling.PositionAttribute).Len() {
 		return Target{}, fmt.Errorf("attachment vertex count changed")

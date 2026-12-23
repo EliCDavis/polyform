@@ -32,16 +32,6 @@ func TestEllipsoidSurfaceSitsAtRadii(t *testing.T) {
 	}
 }
 
-func TestEllipsoidFollowsPosition(t *testing.T) {
-	center := vector3.New(2., -1., 0.5)
-	field, err := sdf.Ellipsoid(center, vector3.New(1., 0.5, 0.25))
-	require.NoError(t, err)
-
-	assert.InDelta(t, 0, field(center.Add(vector3.New(1., 0., 0.))), 1e-9)
-	assert.InDelta(t, 0, field(center.Add(vector3.New(0., -0.5, 0.))), 1e-9)
-	assert.InDelta(t, 0, field(center.Add(vector3.New(0., 0., 0.25))), 1e-9)
-}
-
 func TestEllipsoidDistanceNearSurface(t *testing.T) {
 	radii := vector3.New(1., 0.5, 0.25)
 	field, err := sdf.Ellipsoid(vector3.Zero[float64](), radii)

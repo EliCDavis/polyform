@@ -23,7 +23,7 @@ func init() {
 type BindNode struct {
 	Surface     nodes.Output[modeling.Mesh]
 	Points      nodes.Output[[]vector3.Float64]
-	MaxDistance nodes.Output[float64] `description:"Fail if a point is farther than this. Zero is unlimited."`
+	MaxDistance nodes.Output[float64] `description:"Fail if a point is farther than this, 0 is unlimited."`
 }
 
 func (BindNode) Description() string {
@@ -48,7 +48,7 @@ type EvaluateNode struct {
 }
 
 func (EvaluateNode) Description() string {
-	return "Reconstruct attached points on the deformed surface."
+	return "Where the bound points sit on the deformed surface."
 }
 
 func (n EvaluateNode) Out(out *nodes.StructOutput[[]vector3.Float64]) {
@@ -66,7 +66,7 @@ func (n EvaluateNode) Out(out *nodes.StructOutput[[]vector3.Float64]) {
 type BindMeshNode struct {
 	Surface     nodes.Output[modeling.Mesh]
 	Attachment  nodes.Output[modeling.Mesh]
-	MaxDistance nodes.Output[float64] `description:"Fail if a vertex is farther than this. Zero is unlimited."`
+	MaxDistance nodes.Output[float64] `description:"Fail if a vertex is farther than this, 0 is unlimited."`
 }
 
 func (BindMeshNode) Description() string {
