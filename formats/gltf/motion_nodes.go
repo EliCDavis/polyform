@@ -3,11 +3,9 @@ package gltf
 import (
 	"fmt"
 
-	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/modeling/morph"
 	"github.com/EliCDavis/polyform/nodes"
-	"github.com/EliCDavis/vector/vector3"
 )
 
 type MorphAnimationChannelNode struct {
@@ -46,30 +44,6 @@ func (n MorphAnimationChannelNode) Out(out *nodes.StructOutput[PolyformAnimation
 		return
 	}
 	out.Set(channel)
-}
-
-type PivotNode struct {
-	Model    nodes.Output[*PolyformModel]
-	Origin   nodes.Output[vector3.Float64]
-	Rotation nodes.Output[quaternion.Quaternion]
-	Scale    nodes.Output[vector3.Float64] `default:"1,1,1"`
-	Name     nodes.Output[string]          `default:"Pivot"`
-}
-
-func (PivotNode) Description() string {
-	return "Wraps a model in a parent that rotates and scales about Origin."
-}
-
-func (n PivotNode) Out(out *nodes.StructOutput[*PolyformModel]) {
-	if n.Model == nil {
-		return
-	}
-	out.Set(nodes.GetOutputValue(out, n.Model).Pivot(
-		nodes.TryGetOutputValue(out, n.Name, "Pivot"),
-		nodes.TryGetOutputValue(out, n.Origin, vector3.Zero[float64]()),
-		nodes.TryGetOutputValue(out, n.Rotation, quaternion.Identity()),
-		nodes.TryGetOutputValue(out, n.Scale, vector3.One[float64]()),
-	))
 }
 
 type JoinAnimationsNode struct {

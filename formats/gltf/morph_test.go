@@ -1,10 +1,8 @@
 package gltf
 
 import (
-	"math"
 	"testing"
 
-	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/modeling/morph"
@@ -143,17 +141,4 @@ func TestJoinUsesIdentityAndRejectsConflicts(t *testing.T) {
 	require.Len(t, combined.Channels, 2)
 	_, err = PolyformAnimation{Name: "conflict"}.Join(one(a), one(a))
 	require.Error(t, err)
-}
-
-func TestPivotKeepsOriginFixed(t *testing.T) {
-	v := vector3.New[float64]
-	point := v(1, 2, 3)
-	leaf := &PolyformModel{Name: "leaf"}
-	pivot := leaf.Pivot("arm", point, quaternion.FromTheta(math.Pi/2, v(0, 0, 1)), v(2, 1, 1))
-	require.Same(t, leaf, pivot.Children[0].Children[0])
-	transform := func(p vector3.Float64) vector3.Float64 {
-		return pivot.TRS.Transform(pivot.Children[0].TRS.Transform(p))
-	}
-	require.InDelta(t, 0., transform(point).Distance(point), 1e-8)
-	require.InDelta(t, 0., transform(v(2, 2, 3)).Distance(v(1, 4, 3)), 1e-8)
 }

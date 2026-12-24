@@ -54,7 +54,6 @@ func init() {
 	refutil.RegisterType[nodes.Struct[SamplerMagFilterNode]](factory)
 
 	refutil.RegisterType[nodes.Struct[MorphAnimationChannelNode]](factory)
-	refutil.RegisterType[nodes.Struct[PivotNode]](factory)
 	refutil.RegisterType[nodes.Struct[JoinAnimationsNode]](factory)
 	registry.Register(factory)
 }

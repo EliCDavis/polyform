@@ -80,12 +80,6 @@ type PolyformModel struct {
 	Children []*PolyformModel
 }
 
-func (m *PolyformModel) Pivot(name string, origin vector3.Float64, rotation quaternion.Quaternion, scale vector3.Float64) *PolyformModel {
-	local := trs.Position(origin.Scale(-1))
-	parent := trs.New(origin, rotation, scale)
-	return &PolyformModel{Name: name, TRS: &parent, Children: []*PolyformModel{{TRS: &local, Children: []*PolyformModel{m}}}}
-}
-
 func (m *PolyformModel) morphIndex(target morph.Target) (int, error) {
 	index := -1
 	for i, t := range m.MorphTargets {
