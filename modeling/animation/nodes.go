@@ -21,8 +21,6 @@ func init() {
 	refutil.RegisterType[nodes.Struct[VectorFramesNode]](factory)
 	refutil.RegisterType[nodes.Struct[RotationKeysNode]](factory)
 	refutil.RegisterType[nodes.Struct[VectorKeysNode]](factory)
-	refutil.RegisterType[nodes.Struct[LayerNode]](factory)
-	refutil.RegisterType[nodes.Struct[LayerRotationNode]](factory)
 	refutil.RegisterType[nodes.Struct[ComposeNode]](factory)
 	registry.Register(factory)
 }

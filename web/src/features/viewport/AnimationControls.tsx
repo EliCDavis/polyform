@@ -1,14 +1,84 @@
-import { useRef } from "react";
-import { Pause, Play, Repeat } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronUp, Pause, Play, Repeat } from "lucide-react";
 import { useAnimationStore } from "@/stores/animationStore";
 import { useEditorOptional } from "@/features/editor/EditorContext";
+import type { ProducerViewManager } from "@/lib/ProducerView/producer_view_manager";
 import styles from "./AnimationControls.module.css";
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 1.5, 2, 4];
 
-export function AnimationControls() {
+function ClipPicker({ manager }: { manager: ProducerViewManager }) {
   const clips = useAnimationStore((s) => s.clips);
   const active = useAnimationStore((s) => s.active);
+  const [open, setOpen] = useState(false);
+  const picker = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!picker.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const names = active.map((i) => clips[i]?.name);
+  return (
+    <div ref={picker} className={styles.picker}>
+      <button
+        className={styles.pickerButton}
+        onClick={() => setOpen(!open)}
+        aria-label="Animations"
+        aria-expanded={open}
+        title={names.join(" + ")}
+      >
+        <span className={styles.clipName}>{names[0]}</span>
+        {names.length > 1 && <span>+{names.length - 1}</span>}
+        <ChevronUp size={12} />
+      </button>
+      {open && (
+        <div className={styles.clips}>
+          {clips.map((clip, i) => {
+            const on = active.includes(i);
+            return (
+              <div key={i} className={styles.clip}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={on && active.length === 1}
+                  onChange={() => manager.ToggleAnimationClip(i)}
+                  aria-label={`Play ${clip.name} with the others`}
+                  title="Play with the others"
+                />
+                <button
+                  className={styles.clipButton}
+                  onClick={() => {
+                    manager.PlayAnimationClip(i);
+                    setOpen(false);
+                  }}
+                  title="Play only this"
+                >
+                  {clip.name}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AnimationControls() {
+  const clips = useAnimationStore((s) => s.clips);
+  const duration = useAnimationStore((s) => s.duration);
   const playing = useAnimationStore((s) => s.playing);
   const loop = useAnimationStore((s) => s.loop);
   const speed = useAnimationStore((s) => s.speed);
@@ -16,8 +86,7 @@ export function AnimationControls() {
   const editor = useEditorOptional();
   const resumeAfterScrub = useRef(false);
 
-  const clip = clips[active];
-  if (!editor || !clip) {
+  if (!editor || clips.length === 0) {
     return null;
   }
   const manager = editor.producerViewManager;
@@ -57,7 +126,7 @@ export function AnimationControls() {
         className={styles.slider}
         type="range"
         min={0}
-        max={clip.duration}
+        max={duration}
         step="any"
         value={time}
         onPointerDown={startScrub}
@@ -67,7 +136,7 @@ export function AnimationControls() {
       />
       <span className={styles.time}>
         {time.toFixed(2)}
-        <span className={styles.unit}>/ {clip.duration.toFixed(2)}s</span>
+        <span className={styles.unit}>/ {duration.toFixed(2)}s</span>
       </span>
       <select
         className={`${styles.select} ${styles.speed}`}
@@ -82,20 +151,7 @@ export function AnimationControls() {
           </option>
         ))}
       </select>
-      {clips.length > 1 && (
-        <select
-          className={styles.select}
-          value={active}
-          onChange={(e) => manager.PlayAnimationClip(Number(e.target.value))}
-          aria-label="Animation"
-        >
-          {clips.map((c, i) => (
-            <option key={i} value={i}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      )}
+      {clips.length > 1 && <ClipPicker manager={manager} />}
     </div>
   );
 }

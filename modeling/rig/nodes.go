@@ -21,7 +21,6 @@ func init() {
 	refutil.RegisterType[nodes.Struct[SkeletonFramesNode]](factory)
 	refutil.RegisterType[nodes.Struct[ClipNode]](factory)
 	refutil.RegisterType[nodes.Struct[AddTrackNode]](factory)
-	refutil.RegisterType[nodes.Struct[LayerClipNode]](factory)
 	refutil.RegisterType[nodes.Struct[PoseMeshNode]](factory)
 	refutil.RegisterType[nodes.Struct[BindSkinNode]](factory)
 	refutil.RegisterType[nodes.Struct[SmoothSkinWeightsNode]](factory)
@@ -192,34 +191,6 @@ func (n AddTrackNode) Out(out *nodes.StructOutput[Joint]) {
 	})
 	out.CaptureError(err)
 	out.Set(animated)
-}
-
-type LayerClipNode struct {
-	Skeleton              nodes.Output[Joint]
-	Base, Overlay, Result nodes.Output[Clip]
-	Layer                 nodes.Output[animation.Layer]
-	Joints                nodes.Output[[]string] `description:"Names of the joints the overlay moves, all when empty."`
-	Samples               nodes.Output[int]      `default:"33"`
-}
-
-func (LayerClipNode) Description() string {
-	return "Adds a clip to a skeleton that plays one of its clips over another."
-}
-
-func (n LayerClipNode) Out(out *nodes.StructOutput[Joint]) {
-	if n.Skeleton == nil || n.Base == nil || n.Overlay == nil || n.Result == nil {
-		return
-	}
-	layered, err := nodes.GetOutputValue(out, n.Skeleton).LayerClip(
-		nodes.GetOutputValue(out, n.Base),
-		nodes.GetOutputValue(out, n.Overlay),
-		nodes.GetOutputValue(out, n.Result),
-		nodes.TryGetOutputValue(out, n.Layer, animation.Layer{}),
-		nodes.TryGetOutputValue(out, n.Joints, nil),
-		nodes.GetOutputValue(out, n.Samples),
-	)
-	out.CaptureError(err)
-	out.Set(layered)
 }
 
 type PoseMeshNode struct {

@@ -232,7 +232,7 @@ func (a PolyformAnimation) Join(clips ...PolyformAnimation) (PolyformAnimation, 
 				return PolyformAnimation{}, fmt.Errorf("clip %q has an unbound channel", c.Name)
 			}
 			if seen[k] {
-				return PolyformAnimation{}, fmt.Errorf("clip %q repeats %s on %q, layer those tracks before joining", c.Name, k.path, k.model.Name)
+				return PolyformAnimation{}, fmt.Errorf("clip %q repeats %s on %q", c.Name, k.path, k.model.Name)
 			}
 			seen[k] = true
 			out.Channels = append(out.Channels, ch)

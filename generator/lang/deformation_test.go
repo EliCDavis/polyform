@@ -84,7 +84,11 @@ func testDeformation(t *testing.T, uniform bool) {
 			if pivot.Rotation != nil {
 				require.Equal(t, []float64{0, 0, 0, 1}, pivot.Rotation)
 			}
-			require.Equal(t, 41, doc.Accessors[s.Output].Count)
+			keys := 6
+			if uniform {
+				keys = 41
+			}
+			require.Equal(t, keys, doc.Accessors[s.Output].Count)
 			continue
 		}
 		require.Equal(t, gltf.AnimationChannelTargetPath_WEIGHTS, ch.Target.Path)
@@ -100,14 +104,10 @@ func testDeformation(t *testing.T, uniform bool) {
 	}
 }
 
-func TestLayerAndTransferPF(t *testing.T) {
+func TestTransferWeightsPF(t *testing.T) {
 	instance, warnings, err := lang.Build(`root := rig.JointChain(Name: "arm", Frames: [trs.New(Position: (0,0,0)),trs.New(Position: (0,1,0))])
-base := rig.Clip(Name: "rest", Duration: 2.0)
 turn := rig.Clip(Name: "turn", Duration: 1.0)
-combo := rig.Clip(Name: "composed", Duration: 2.0)
-still := motion.Bend(Chain: root, Clip: base, Angle: animation.UniformCurve(Values: [0.0,0.0], Duration: 2.0), Axis: (0,0,1))
-active := motion.Bend(Chain: still, Clip: turn, Angle: animation.UniformCurve(Values: [0.0,0.25,0.0]), Axis: (1,0,0))
-skeleton := rig.LayerClip(Skeleton: active, Base: base, Overlay: turn, Result: combo,Layer: animation.Layer(Repeat: true), Joints: ["arm.0"], Samples: 17)
+skeleton := motion.Bend(Chain: root, Clip: turn, Angle: animation.UniformCurve(Values: [0.0,0.25,0.0]), Axis: (1,0,0))
 body := primitives.UvSphere(Radius: 1, Columns: 12, Rows: 8)
 part := rig.SkinPart(Field: sdf.Sphere(Radius: 1), Chain: skeleton)
 skin := rig.BindSkinParts(Mesh: body, Skeleton: skeleton, Parts: [part])
@@ -118,7 +118,7 @@ result := Producer(Name: "attached", Manifest: gltf.Manifest(Models: [gltf.Model
 	require.NoError(t, err)
 	require.Empty(t, warnings)
 	buf := glb(t, instance, "attached")
-	require.Contains(t, string(buf[20:20+int(binary.LittleEndian.Uint32(buf[12:]))]), "composed")
+	require.Contains(t, string(buf[20:20+int(binary.LittleEndian.Uint32(buf[12:]))]), "turn")
 }
 
 func TestSurfaceSampleToMeshAttribute(t *testing.T) {

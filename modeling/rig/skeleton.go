@@ -30,20 +30,17 @@ type Track struct {
 }
 
 func (t Track) At(time float64) trs.TRS {
-	return t.over(trs.Identity(), time)
-}
-
-func (t Track) over(base trs.TRS, time float64) trs.TRS {
+	local := trs.Identity()
 	if len(t.Translations) > 0 {
-		base = base.SetTranslation(t.Translations.At(time, vector3.Lerp[float64]))
+		local = local.SetTranslation(t.Translations.At(time, vector3.Lerp[float64]))
 	}
 	if len(t.Rotations) > 0 {
-		base = base.SetRotation(t.Rotations.At(time, quaternion.Quaternion.Slerp))
+		local = local.SetRotation(t.Rotations.At(time, quaternion.Quaternion.Slerp))
 	}
 	if len(t.Scales) > 0 {
-		base = base.SetScale(t.Scales.At(time, vector3.Lerp[float64]))
+		local = local.SetScale(t.Scales.At(time, vector3.Lerp[float64]))
 	}
-	return base
+	return local
 }
 
 func (t Track) Validate() error {
@@ -72,35 +69,6 @@ func (t Track) merge(other Track) (Track, error) {
 		Rotations:    slices.Concat(t.Rotations, other.Rotations),
 		Scales:       slices.Concat(t.Scales, other.Scales),
 	}, nil
-}
-
-func (t Track) layer(overlay Track, how animation.Layer, dst Clip, samples int) (Track, error) {
-	at := func(time float64) trs.TRS {
-		base := t.At(time)
-		local, weight := how.At(time, overlay.Clip.Duration)
-		if weight == 0 {
-			return base
-		}
-		// A channel the overlay has no keys for must leave the base as it is.
-		unkeyed := base
-		if how.Additive {
-			unkeyed = trs.Identity()
-		}
-		return how.Transform(base, overlay.over(unkeyed, local), weight)
-	}
-
-	out := Track{Clip: dst}
-	var translations, rotations, scales error
-	if len(t.Translations)+len(overlay.Translations) > 0 {
-		out.Translations, translations = animation.Bake(dst.Duration, samples, func(time float64) vector3.Float64 { return at(time).Position() })
-	}
-	if len(t.Rotations)+len(overlay.Rotations) > 0 {
-		out.Rotations, rotations = animation.Bake(dst.Duration, samples, func(time float64) quaternion.Quaternion { return at(time).Rotation() })
-	}
-	if len(t.Scales)+len(overlay.Scales) > 0 {
-		out.Scales, scales = animation.Bake(dst.Duration, samples, func(time float64) vector3.Float64 { return at(time).Scale() })
-	}
-	return out, errors.Join(translations, rotations, scales)
 }
 
 // The mirrored frame flips its own X, so local offsets and turns flip about X.
@@ -324,78 +292,6 @@ func (j Joint) Pose(m modeling.Mesh, clip Clip, phase float64) (modeling.Mesh, e
 		}
 		return out.Normalized()
 	}), nil
-}
-
-func (j Joint) LayerClip(base, overlay, dst Clip, layer animation.Layer, mask []string, count int) (Joint, error) {
-	if err := layer.Validate(); err != nil {
-		return Joint{}, err
-	}
-	for _, clip := range []Clip{base, overlay, dst} {
-		if clip.Name == "" || !(clip.Duration > 0) || math.IsInf(clip.Duration, 0) {
-			return Joint{}, fmt.Errorf("expected a named clip with positive finite duration, got %q (%g seconds)", clip.Name, clip.Duration)
-		}
-	}
-	if count < 2 {
-		return Joint{}, fmt.Errorf("expected at least two samples, got %d", count)
-	}
-	selected := make(map[string]bool, len(mask))
-	for _, name := range mask {
-		selected[name] = false
-	}
-	joints, _ := j.Flatten()
-	foundBase, foundOverlay := false, false
-	for _, joint := range joints {
-		if _, ok := selected[joint.Name]; ok {
-			selected[joint.Name] = true
-		}
-		for _, track := range joint.Motion {
-			if track.Clip.Name == dst.Name {
-				return Joint{}, fmt.Errorf("clip %q already exists", dst.Name)
-			}
-			if track.Clip == base {
-				foundBase = true
-			}
-			if track.Clip == overlay && (len(selected) == 0 || selected[joint.Name]) {
-				foundOverlay = true
-			}
-		}
-	}
-	for _, name := range mask {
-		if !selected[name] {
-			return Joint{}, fmt.Errorf("unknown joint %q in overlay mask", name)
-		}
-	}
-	if !foundBase {
-		return Joint{}, fmt.Errorf("no tracks for base clip %q (%g seconds)", base.Name, base.Duration)
-	}
-	if !foundOverlay {
-		return Joint{}, fmt.Errorf("no selected tracks for overlay clip %q (%g seconds)", overlay.Name, overlay.Duration)
-	}
-	var visit func(Joint) (Joint, error)
-	visit = func(joint Joint) (Joint, error) {
-		a, hasA := joint.Track(base)
-		b, hasB := joint.Track(overlay)
-		if len(selected) > 0 && !selected[joint.Name] {
-			b, hasB = Track{}, false
-		}
-		if hasA || hasB {
-			track, err := a.layer(b, layer, dst, count)
-			if err != nil {
-				return joint, err
-			}
-			joint.Motion = append(slices.Clone(joint.Motion), track)
-		}
-		joint.Children = slices.Clone(joint.Children)
-		for i, c := range joint.Children {
-			child, err := visit(c)
-			if err != nil {
-				return joint, err
-			}
-			joint.Children[i] = child
-		}
-		return joint, nil
-	}
-	return visit(j)
 }
 
 func (j Joint) withChildren(added map[int][]Joint, next *int) Joint {

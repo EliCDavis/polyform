@@ -195,63 +195,6 @@ func TestAddTrackFillsAClipsMissingChannelsOnly(t *testing.T) {
 	assert.ErrorContains(t, err, "already animated")
 }
 
-func TestLayerClipKeepsChannelsTheOverlayDoesNotKey(t *testing.T) {
-	walk := rig.Clip{Name: "walk", Duration: 1}
-	wave := rig.Clip{Name: "wave", Duration: 1}
-	both := rig.Clip{Name: "both", Duration: 1}
-	up, right := vector3.Up[float64](), vector3.Right[float64]()
-	turn := quaternion.FromTheta(0.7, up)
-	joint := rig.Joint{Name: "hips", Motion: []rig.Track{
-		{Clip: walk, Translations: vectors(1, up), Scales: vectors(1, vector3.Fill(2.))},
-		{Clip: wave, Rotations: animation.UniformFrames([]quaternion.Quaternion{turn}, 1), Scales: vectors(1, vector3.Fill(3.))},
-	}}
-
-	for additive, scale := range map[bool]float64{false: 3, true: 6} {
-		out, err := joint.LayerClip(walk, wave, both, animation.Layer{Additive: additive}, nil, 3)
-		require.NoError(t, err)
-		track, _ := out.Track(both)
-		require.Len(t, track.Translations, 3)
-		pose := track.At(0.5)
-		assert.InDelta(t, 0, pose.Position().Distance(up), 1e-9)
-		assert.InDelta(t, 1, pose.Rotation().Dot(turn), 1e-9)
-		assert.InDelta(t, scale, pose.Scale().X(), 1e-9)
-	}
-
-	joint.Motion[1].Translations = vectors(1, right)
-	out, err := joint.LayerClip(walk, wave, both, animation.Layer{Additive: true}, nil, 3)
-	require.NoError(t, err)
-	track, _ := out.Track(both)
-	assert.InDelta(t, 0, track.At(0.5).Position().Distance(up.Add(right)), 1e-9)
-}
-
-func TestLayerClipMask(t *testing.T) {
-	a := rig.Clip{Name: "rest", Duration: 2}
-	b := rig.Clip{Name: "turn", Duration: 1}
-	dst := rig.Clip{Name: "together", Duration: 2}
-	neutral := quaternion.Identity()
-	turn := quaternion.FromTheta(.7, vector3.Up[float64]())
-	tracks := []rig.Track{
-		{Clip: a, Rotations: animation.UniformFrames([]quaternion.Quaternion{neutral, neutral}, 2)},
-		{Clip: b, Rotations: animation.UniformFrames([]quaternion.Quaternion{neutral, turn}, 1)},
-	}
-	root := rig.Joint{Name: "base", Motion: tracks, Children: []rig.Joint{{Name: "hinge", Motion: tracks}}}
-	composed, err := root.LayerClip(a, b, dst, animation.Layer{Start: .5}, []string{"hinge"}, 5)
-	require.NoError(t, err)
-	_, err = root.LayerClip(a, b, dst, animation.Layer{}, []string{"hinge", "hnige"}, 5)
-	require.ErrorContains(t, err, "hnige")
-	require.Len(t, root.Children[0].Motion, 2)
-	r, ok := composed.Track(dst)
-	require.True(t, ok)
-	require.Equal(t, neutral, r.Rotations[3].Val())
-	child, ok := composed.Children[0].Track(dst)
-	require.True(t, ok)
-	require.InDelta(t, 1., turn.Dot(child.Rotations[3].Val()), 1e-8)
-	require.Equal(t, neutral, child.Rotations[4].Val())
-	require.Equal(t, 2., child.Rotations[4].Time())
-	_, err = root.LayerClip(a, b, a, animation.Layer{}, nil, 5)
-	require.Error(t, err)
-}
-
 func TestVoxelBinderDoesNotLeakAcrossAGap(t *testing.T) {
 	box := primitives.Cube{Width: 0.4, Height: 2, Depth: 0.4, Dimensions: 6}.Welded()
 	left := box.Translate(vector3.New(-0.3, 0., 0.))

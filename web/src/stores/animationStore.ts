@@ -7,7 +7,8 @@ export interface AnimationClipInfo {
 
 interface AnimationPlayback {
   clips: AnimationClipInfo[];
-  active: number;
+  active: number[];
+  duration: number;
   playing: boolean;
   loop: boolean;
   speed: number;
@@ -16,7 +17,8 @@ interface AnimationPlayback {
 
 export const useAnimationStore = create<AnimationPlayback>(() => ({
   clips: [],
-  active: 0,
+  active: [],
+  duration: 0,
   playing: true,
   loop: true,
   speed: 1,

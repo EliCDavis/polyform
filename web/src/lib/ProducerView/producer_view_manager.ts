@@ -190,9 +190,9 @@ export class ProducerViewManager {
 
   private animationClips: AnimationClip[] = [];
 
-  private animationAction: AnimationAction | null = null;
+  private playingActions: AnimationAction[] = [];
 
-  private animationIndex = 0;
+  private activeClips: number[] = [0];
 
   private animationPlaying = true;
 
@@ -300,16 +300,12 @@ export class ProducerViewManager {
   private updateLoop(delta: number): void {
     this.stepTargetTween(delta);
 
-    if (this.animationAction && this.animationPlaying) {
-      const duration = this.animationAction.getClip().duration;
+    if (this.playingActions.length > 0 && this.animationPlaying) {
+      const duration = this.animationDuration();
       let time = this.animationTime + delta * this.animationSpeed;
-      if (time >= duration) {
-        if (this.animationLoop && duration > 0) {
-          time %= duration;
-        } else {
-          time = duration;
-          this.animationPlaying = false;
-        }
+      if (time >= duration && !(this.animationLoop && duration > 0)) {
+        time = duration;
+        this.animationPlaying = false;
       }
       this.applyAnimationTime(time);
       requestRender();
@@ -836,7 +832,7 @@ export class ProducerViewManager {
         if (gltf.animations && gltf.animations.length > 0) {
           this.mixer = new AnimationMixer(gltf.scene);
           this.animationClips = gltf.animations;
-          this.PlayAnimationClip(Math.min(this.animationIndex, gltf.animations.length - 1));
+          this.playActiveClips();
         }
 
         gltf.scene.traverse((object) => {
@@ -1310,34 +1306,61 @@ export class ProducerViewManager {
   }
 
   PlayAnimationClip(index: number): void {
-    const clip = this.animationClips[index];
-    if (!this.mixer || !clip) {
-      return;
-    }
-    if (index !== this.animationIndex) {
+    if (this.activeClips.length !== 1 || this.activeClips[0] !== index) {
       this.animationTime = 0;
     }
-    this.animationIndex = index;
+    this.activeClips = [index];
+    this.playActiveClips();
+  }
+
+  ToggleAnimationClip(index: number): void {
+    const others = this.activeClips.filter((i) => i !== index);
+    if (others.length === 0) {
+      return;
+    }
+    this.activeClips = others.length < this.activeClips.length ? others : [...others, index].sort((a, b) => a - b);
+    this.playActiveClips();
+  }
+
+  private playActiveClips(): void {
+    if (!this.mixer) {
+      return;
+    }
+    this.activeClips = this.activeClips.filter((i) => i < this.animationClips.length);
+    if (this.activeClips.length === 0) {
+      this.activeClips = [this.animationClips.length - 1];
+    }
     this.morphWeights.animate(() => {
       this.mixer.stopAllAction();
-      this.animationAction = this.mixer.clipAction(clip);
-      this.animationAction.setLoop(LoopOnce, 1);
-      this.animationAction.clampWhenFinished = true;
-      this.animationAction.play();
-      this.animationAction.paused = true;
+      this.playingActions = this.activeClips.map((i) => {
+        const action = this.mixer.clipAction(this.animationClips[i]);
+        action.setLoop(LoopOnce, 1);
+        action.clampWhenFinished = true;
+        action.play();
+        action.paused = true;
+        return action;
+      });
     });
     animationActions.set({
       clips: this.animationClips.map((c, i) => ({ name: c.name || `Animation ${i + 1}`, duration: c.duration })),
-      active: index,
-      playing: this.animationPlaying,
+      active: this.activeClips,
+      duration: this.animationDuration(),
       loop: this.animationLoop,
     });
-    this.applyAnimationTime(Math.min(this.animationTime, clip.duration));
+    this.applyAnimationTime(this.animationTime);
     requestRender();
   }
 
+  private animationDuration(): number {
+    return Math.max(0, ...this.playingActions.map((action) => action.getClip().duration));
+  }
+
+  private wrapTime(time: number, duration: number): number {
+    return this.animationLoop && duration > 0 && time > duration ? time % duration : Math.min(time, duration);
+  }
+
   SetAnimationPlaying(playing: boolean): void {
-    if (playing && this.animationAction && this.animationTime >= this.animationAction.getClip().duration) {
+    if (playing && !this.animationLoop && this.animationTime >= this.animationDuration()) {
       this.applyAnimationTime(0);
     }
     this.animationPlaying = playing;
@@ -1345,6 +1368,7 @@ export class ProducerViewManager {
   }
 
   SetAnimationLoop(loop: boolean): void {
+    this.animationTime = this.wrapTime(this.animationTime, this.animationDuration());
     this.animationLoop = loop;
     animationActions.set({ loop });
   }
@@ -1359,19 +1383,22 @@ export class ProducerViewManager {
     requestRender();
   }
 
+  // Runs past the longest clip while looping, so each clip repeats at its own length.
   private applyAnimationTime(time: number): void {
     this.animationTime = time;
-    if (this.animationAction && this.mixer) {
-      this.animationAction.time = time;
+    if (this.playingActions.length > 0 && this.mixer) {
+      for (const action of this.playingActions) {
+        action.time = this.wrapTime(time, action.getClip().duration);
+      }
       this.morphWeights.animate(() => this.mixer.update(0));
     }
-    animationActions.set({ time, playing: this.animationPlaying });
+    animationActions.set({ time: this.wrapTime(time, this.animationDuration()), playing: this.animationPlaying });
   }
 
   private clearAnimation(): void {
     this.mixer?.stopAllAction();
     this.mixer = null;
-    this.animationAction = null;
+    this.playingActions = [];
     this.animationClips = [];
     animationActions.set({ clips: [] });
   }
