@@ -39,10 +39,11 @@ func (n GrowNode) Keywords() []string {
 }
 
 func (n GrowNode) Grow(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
+	field := nodes.TryGetOutputValue(out, n.Field, nil)
+	if field == nil {
 		return
 	}
-	out.Set(Grow(nodes.GetOutputValue(out, n.Field), nodes.GetOutputValue(out, n.Distance)))
+	out.Set(Grow(field, nodes.GetOutputValue(out, n.Distance)))
 }
 
 type ShellNode struct {
@@ -55,8 +56,9 @@ func (n ShellNode) Description() string {
 }
 
 func (n ShellNode) Shell(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
+	field := nodes.TryGetOutputValue(out, n.Field, nil)
+	if field == nil {
 		return
 	}
-	out.Set(Shell(nodes.GetOutputValue(out, n.Field), nodes.GetOutputValue(out, n.Thickness)))
+	out.Set(Shell(field, nodes.GetOutputValue(out, n.Thickness)))
 }

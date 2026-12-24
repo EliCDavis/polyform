@@ -1,0 +1,27 @@
+.overlays {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: min(360px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  pointer-events: none;
+}
+
+.overlays > * {
+  pointer-events: auto;
+}
+
+.aboveAnimation {
+  max-height: calc(100% - 60px);
+}
+
+@container (max-width: 480px) {
+  .aboveAnimation {
+    max-height: calc(100% - 100px);
+  }
+}

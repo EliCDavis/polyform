@@ -72,6 +72,9 @@ export function RenderingSection() {
   const [wireframe, setWireframe] = useState<boolean>(
     editor.producerViewManager.wireframe,
   );
+  const [showSkeleton, setShowSkeleton] = useState<boolean>(
+    editor.producerViewManager.showSkeleton,
+  );
   const [shading, setShading] = useState<ShadingMode>(
     editor.producerViewManager.shading,
   );
@@ -132,6 +135,10 @@ export function RenderingSection() {
   useEffect(() => {
     editor.producerViewManager.SetWireframe(wireframe);
   }, [wireframe]);
+
+  useEffect(() => {
+    editor.producerViewManager.SetShowSkeleton(showSkeleton);
+  }, [showSkeleton]);
 
   useEffect(() => {
     editor.producerViewManager.SetShading(shading);
@@ -251,6 +258,12 @@ export function RenderingSection() {
           description="Draws the model's edges instead of its shaded surfaces"
           setValue={setWireframe}
           value={wireframe}
+        />
+        <RenderingToggleOption
+          name="show skeleton"
+          description="Draws the bones of a skinned model over it"
+          setValue={setShowSkeleton}
+          value={showSkeleton}
         />
         <RenderingGroup name="light">
           <RenderingColorOption

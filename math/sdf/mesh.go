@@ -126,22 +126,9 @@ func newMeshField(mesh modeling.Mesh) meshField {
 	return field
 }
 
-func barycentric(tri geometry.Triangle, p vector3.Float64) vector3.Float64 {
-	v0, v1, v2 := tri[1].Sub(tri[0]), tri[2].Sub(tri[0]), p.Sub(tri[0])
-	d00, d01, d11 := v0.Dot(v0), v0.Dot(v1), v1.Dot(v1)
-	d20, d21 := v2.Dot(v0), v2.Dot(v1)
-	denom := d00*d11 - d01*d01
-	if denom == 0 {
-		return vector3.New(1., 0., 0.)
-	}
-	v := (d11*d20 - d01*d21) / denom
-	w := (d00*d21 - d01*d20) / denom
-	return vector3.New(1-v-w, v, w)
-}
-
 func (f meshField) pseudoNormal(t int, closest vector3.Float64) vector3.Float64 {
 	const onFeature = 1e-7
-	weights := barycentric(f.triangles[t], closest)
+	weights := f.triangles[t].Barycentric(closest)
 	ids := f.corners[t]
 	zero := [3]bool{weights.X() < onFeature, weights.Y() < onFeature, weights.Z() < onFeature}
 

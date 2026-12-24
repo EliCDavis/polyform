@@ -87,20 +87,20 @@ func (n MirrorNode) Description() string {
 	return "Reflects an SDF field across one or more axes through the origin, one output port per axis combination."
 }
 
-func (n MirrorNode) union(out nodes.ExecutionRecorder) bool {
-	return nodes.GetOutputValue(out, n.Union)
+func (n MirrorNode) mirror(out *nodes.StructOutput[sample.Vec3ToFloat], reflect func(sample.Vec3ToFloat) sample.Vec3ToFloat, x, y, z bool) {
+	field := nodes.TryGetOutputValue(out, n.Field, nil)
+	if field == nil {
+		return
+	}
+	if nodes.GetOutputValue(out, n.Union) {
+		out.Set(mirrorUnion(field, x, y, z))
+	} else {
+		out.Set(reflect(field))
+	}
 }
 
 func (n MirrorNode) X(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
-		return
-	}
-	field := nodes.GetOutputValue(out, n.Field)
-	if n.union(out) {
-		out.Set(mirrorUnion(field, true, false, false))
-	} else {
-		out.Set(MirrorX(field))
-	}
+	n.mirror(out, MirrorX, true, false, false)
 }
 
 func (n MirrorNode) XDescription() string {
@@ -108,15 +108,7 @@ func (n MirrorNode) XDescription() string {
 }
 
 func (n MirrorNode) Y(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
-		return
-	}
-	field := nodes.GetOutputValue(out, n.Field)
-	if n.union(out) {
-		out.Set(mirrorUnion(field, false, true, false))
-	} else {
-		out.Set(MirrorY(field))
-	}
+	n.mirror(out, MirrorY, false, true, false)
 }
 
 func (n MirrorNode) YDescription() string {
@@ -124,15 +116,7 @@ func (n MirrorNode) YDescription() string {
 }
 
 func (n MirrorNode) Z(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
-		return
-	}
-	field := nodes.GetOutputValue(out, n.Field)
-	if n.union(out) {
-		out.Set(mirrorUnion(field, false, false, true))
-	} else {
-		out.Set(MirrorZ(field))
-	}
+	n.mirror(out, MirrorZ, false, false, true)
 }
 
 func (n MirrorNode) ZDescription() string {
@@ -140,15 +124,7 @@ func (n MirrorNode) ZDescription() string {
 }
 
 func (n MirrorNode) XY(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
-		return
-	}
-	field := nodes.GetOutputValue(out, n.Field)
-	if n.union(out) {
-		out.Set(mirrorUnion(field, true, true, false))
-	} else {
-		out.Set(MirrorXY(field))
-	}
+	n.mirror(out, MirrorXY, true, true, false)
 }
 
 func (n MirrorNode) XYDescription() string {
@@ -156,15 +132,7 @@ func (n MirrorNode) XYDescription() string {
 }
 
 func (n MirrorNode) XZ(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
-		return
-	}
-	field := nodes.GetOutputValue(out, n.Field)
-	if n.union(out) {
-		out.Set(mirrorUnion(field, true, false, true))
-	} else {
-		out.Set(MirrorXZ(field))
-	}
+	n.mirror(out, MirrorXZ, true, false, true)
 }
 
 func (n MirrorNode) XZDescription() string {
@@ -172,15 +140,7 @@ func (n MirrorNode) XZDescription() string {
 }
 
 func (n MirrorNode) YZ(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
-		return
-	}
-	field := nodes.GetOutputValue(out, n.Field)
-	if n.union(out) {
-		out.Set(mirrorUnion(field, false, true, true))
-	} else {
-		out.Set(MirrorYZ(field))
-	}
+	n.mirror(out, MirrorYZ, false, true, true)
 }
 
 func (n MirrorNode) YZDescription() string {
@@ -188,15 +148,7 @@ func (n MirrorNode) YZDescription() string {
 }
 
 func (n MirrorNode) XYZ(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Field == nil {
-		return
-	}
-	field := nodes.GetOutputValue(out, n.Field)
-	if n.union(out) {
-		out.Set(mirrorUnion(field, true, true, true))
-	} else {
-		out.Set(MirrorXYZ(field))
-	}
+	n.mirror(out, MirrorXYZ, true, true, true)
 }
 
 func (n MirrorNode) XYZDescription() string {

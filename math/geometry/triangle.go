@@ -31,6 +31,19 @@ func (t Triangle) Centroid() vector3.Float64 {
 	return t[0].Add(t[1]).Add(t[2]).Scale(1. / 3.)
 }
 
+func (t Triangle) Barycentric(p vector3.Float64) vector3.Float64 {
+	v0, v1, v2 := t[1].Sub(t[0]), t[2].Sub(t[0]), p.Sub(t[0])
+	d00, d01, d11 := v0.Dot(v0), v0.Dot(v1), v1.Dot(v1)
+	d20, d21 := v2.Dot(v0), v2.Dot(v1)
+	denom := d00*d11 - d01*d01
+	if denom == 0 {
+		return vector3.New(1., 0., 0.)
+	}
+	v := (d11*d20 - d01*d21) / denom
+	w := (d00*d21 - d01*d20) / denom
+	return vector3.New(1-v-w, v, w)
+}
+
 func (t Triangle) BoundingBox() AABB {
 	return NewAABBFromPoints(t[0], t[1], t[2])
 }

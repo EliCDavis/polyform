@@ -38,6 +38,8 @@ import { animationActions } from "@/stores/animationStore";
 import { countModelStats } from "./model_stats";
 import { buildHierarchy, walkHierarchy } from "./model_hierarchy";
 import { ShadingMode, debugMaterialFor } from "./debug_materials";
+import { SkeletonOverlay } from "./skeleton_overlay";
+import { MorphWeights } from "./morph_weights";
 import { getApiErrorMessage } from "@/api/client";
 import { GraphInstance, Manifest, NodeDefinition } from "../schema";
 import { getFileExtension } from "../utils";
@@ -188,13 +190,15 @@ export class ProducerViewManager {
 
   private animationClips: AnimationClip[] = [];
 
-  private animationAction: AnimationAction | null = null;
+  private playingActions: AnimationAction[] = [];
 
-  private animationIndex = 0;
+  private activeClips: number[] = [0];
 
   private animationPlaying = true;
 
   private animationLoop = true;
+
+  private animationSpeed = 1;
 
   private animationTime = 0;
 
@@ -207,6 +211,12 @@ export class ProducerViewManager {
   private highlightedPart: string | null = null;
 
   private readonly highlightGroup = new Group();
+
+  showSkeleton = false;
+
+  private skeletonOverlay: SkeletonOverlay;
+
+  readonly morphWeights = new MorphWeights();
 
   private readonly highlightMaterial = new MeshBasicMaterial({
     color: HIGHLIGHT_COLOR,
@@ -269,6 +279,13 @@ export class ProducerViewManager {
     this.gridHelper = null;
     this.scene = app.Scene;
     this.scene.add(this.highlightGroup);
+    this.skeletonOverlay = new SkeletonOverlay({
+      camera: app.Camera,
+      domElement: app.Renderer.domElement,
+      orbitControls: app.OrbitControls,
+      onPoseStart: () => this.SetAnimationPlaying(false),
+    });
+    this.scene.add(this.skeletonOverlay);
 
     this.producerScene = null;
     this.guassianSplatViewer = null;
@@ -283,16 +300,12 @@ export class ProducerViewManager {
   private updateLoop(delta: number): void {
     this.stepTargetTween(delta);
 
-    if (this.animationAction && this.animationPlaying) {
-      const duration = this.animationAction.getClip().duration;
-      let time = this.animationTime + delta;
-      if (time >= duration) {
-        if (this.animationLoop && duration > 0) {
-          time %= duration;
-        } else {
-          time = duration;
-          this.animationPlaying = false;
-        }
+    if (this.playingActions.length > 0 && this.animationPlaying) {
+      const duration = this.animationDuration();
+      let time = this.animationTime + delta * this.animationSpeed;
+      if (time >= duration && !(this.animationLoop && duration > 0)) {
+        time = duration;
+        this.animationPlaying = false;
       }
       this.applyAnimationTime(time);
       requestRender();
@@ -814,10 +827,12 @@ export class ProducerViewManager {
 
         const objects = [];
 
+        this.morphWeights.show(gltf.scene);
+
         if (gltf.animations && gltf.animations.length > 0) {
           this.mixer = new AnimationMixer(gltf.scene);
           this.animationClips = gltf.animations;
-          this.PlayAnimationClip(Math.min(this.animationIndex, gltf.animations.length - 1));
+          this.playActiveClips();
         }
 
         gltf.scene.traverse((object) => {
@@ -837,6 +852,7 @@ export class ProducerViewManager {
           }
         });
         this.applyExposure();
+        this.rebuildSkeleton();
 
         // progressiveSurfacemap.addObjectsToLightMap(objects);
 
@@ -1213,6 +1229,16 @@ export class ProducerViewManager {
     requestRender();
   }
 
+  SetShowSkeleton(show: boolean): void {
+    this.showSkeleton = show;
+    this.rebuildSkeleton();
+    requestRender();
+  }
+
+  private rebuildSkeleton(): void {
+    this.skeletonOverlay.show(this.showSkeleton ? this.producerScene : null);
+  }
+
   private clearHighlight(): void {
     for (const child of [...this.highlightGroup.children]) {
       if (child instanceof BoxHelper) {
@@ -1280,32 +1306,61 @@ export class ProducerViewManager {
   }
 
   PlayAnimationClip(index: number): void {
-    const clip = this.animationClips[index];
-    if (!this.mixer || !clip) {
-      return;
-    }
-    this.mixer.stopAllAction();
-    if (index !== this.animationIndex) {
+    if (this.activeClips.length !== 1 || this.activeClips[0] !== index) {
       this.animationTime = 0;
     }
-    this.animationIndex = index;
-    this.animationAction = this.mixer.clipAction(clip);
-    this.animationAction.setLoop(LoopOnce, 1);
-    this.animationAction.clampWhenFinished = true;
-    this.animationAction.play();
-    this.animationAction.paused = true;
+    this.activeClips = [index];
+    this.playActiveClips();
+  }
+
+  ToggleAnimationClip(index: number): void {
+    const others = this.activeClips.filter((i) => i !== index);
+    if (others.length === 0) {
+      return;
+    }
+    this.activeClips = others.length < this.activeClips.length ? others : [...others, index].sort((a, b) => a - b);
+    this.playActiveClips();
+  }
+
+  private playActiveClips(): void {
+    if (!this.mixer) {
+      return;
+    }
+    this.activeClips = this.activeClips.filter((i) => i < this.animationClips.length);
+    if (this.activeClips.length === 0) {
+      this.activeClips = [this.animationClips.length - 1];
+    }
+    this.morphWeights.animate(() => {
+      this.mixer.stopAllAction();
+      this.playingActions = this.activeClips.map((i) => {
+        const action = this.mixer.clipAction(this.animationClips[i]);
+        action.setLoop(LoopOnce, 1);
+        action.clampWhenFinished = true;
+        action.play();
+        action.paused = true;
+        return action;
+      });
+    });
     animationActions.set({
       clips: this.animationClips.map((c, i) => ({ name: c.name || `Animation ${i + 1}`, duration: c.duration })),
-      active: index,
-      playing: this.animationPlaying,
+      active: this.activeClips,
+      duration: this.animationDuration(),
       loop: this.animationLoop,
     });
-    this.applyAnimationTime(Math.min(this.animationTime, clip.duration));
+    this.applyAnimationTime(this.animationTime);
     requestRender();
   }
 
+  private animationDuration(): number {
+    return Math.max(0, ...this.playingActions.map((action) => action.getClip().duration));
+  }
+
+  private wrapTime(time: number, duration: number): number {
+    return this.animationLoop && duration > 0 && time > duration ? time % duration : Math.min(time, duration);
+  }
+
   SetAnimationPlaying(playing: boolean): void {
-    if (playing && this.animationAction && this.animationTime >= this.animationAction.getClip().duration) {
+    if (playing && !this.animationLoop && this.animationTime >= this.animationDuration()) {
       this.applyAnimationTime(0);
     }
     this.animationPlaying = playing;
@@ -1313,8 +1368,14 @@ export class ProducerViewManager {
   }
 
   SetAnimationLoop(loop: boolean): void {
+    this.animationTime = this.wrapTime(this.animationTime, this.animationDuration());
     this.animationLoop = loop;
     animationActions.set({ loop });
+  }
+
+  SetAnimationSpeed(speed: number): void {
+    this.animationSpeed = speed;
+    animationActions.set({ speed });
   }
 
   SeekAnimation(time: number): void {
@@ -1322,26 +1383,31 @@ export class ProducerViewManager {
     requestRender();
   }
 
+  // Runs past the longest clip while looping, so each clip repeats at its own length.
   private applyAnimationTime(time: number): void {
     this.animationTime = time;
-    if (this.animationAction && this.mixer) {
-      this.animationAction.time = time;
-      this.mixer.update(0);
+    if (this.playingActions.length > 0 && this.mixer) {
+      for (const action of this.playingActions) {
+        action.time = this.wrapTime(time, action.getClip().duration);
+      }
+      this.morphWeights.animate(() => this.mixer.update(0));
     }
-    animationActions.set({ time, playing: this.animationPlaying });
+    animationActions.set({ time: this.wrapTime(time, this.animationDuration()), playing: this.animationPlaying });
   }
 
   private clearAnimation(): void {
     this.mixer?.stopAllAction();
     this.mixer = null;
-    this.animationAction = null;
+    this.playingActions = [];
     this.animationClips = [];
     animationActions.set({ clips: [] });
   }
 
   private cleanProducerScene() {
     this.clearHighlight();
+    this.skeletonOverlay.clear();
     this.clearAnimation();
+    this.morphWeights.clear();
     if (this.producerScene != null) {
       this.viewerContainer.remove(this.producerScene);
     }

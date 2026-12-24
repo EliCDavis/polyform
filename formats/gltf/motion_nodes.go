@@ -1,0 +1,47 @@
+package gltf
+
+import (
+	"fmt"
+
+	"github.com/EliCDavis/polyform/modeling/animation"
+	"github.com/EliCDavis/polyform/modeling/morph"
+	"github.com/EliCDavis/polyform/nodes"
+)
+
+type MorphAnimationChannelNode struct {
+	Model nodes.Output[*PolyformModel]
+	Morph nodes.Output[morph.Target] `description:"Required when the model has more than one morph target."`
+	Curve nodes.Output[animation.Curve]
+}
+
+func (MorphAnimationChannelNode) Description() string {
+	return "Moves one of a model's morph targets along a curve of weights."
+}
+
+func (n MorphAnimationChannelNode) Out(out *nodes.StructOutput[PolyformAnimationChannel]) {
+	out.Set(PolyformAnimationChannel{TargetPath: AnimationChannelTargetPath_WEIGHTS})
+	if n.Model == nil || n.Curve == nil {
+		return
+	}
+	model := nodes.GetOutputValue(out, n.Model)
+	if model == nil {
+		return
+	}
+	out.Set(PolyformAnimationChannel{Target: model, TargetPath: AnimationChannelTargetPath_WEIGHTS, Morph: -1})
+	var target morph.Target
+	switch {
+	case n.Morph != nil:
+		target = nodes.GetOutputValue(out, n.Morph)
+	case len(model.MorphTargets) == 1:
+		target = model.MorphTargets[0]
+	default:
+		out.CaptureError(fmt.Errorf("model %q has %d morph targets, wire the one to move", model.Name, len(model.MorphTargets)))
+		return
+	}
+	channel, err := model.MorphChannel(target, nodes.GetOutputValue(out, n.Curve))
+	if err != nil {
+		out.CaptureError(err)
+		return
+	}
+	out.Set(channel)
+}

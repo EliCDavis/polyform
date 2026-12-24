@@ -33,7 +33,8 @@ func (cn MarchNode) Description() string {
 }
 
 func (cn MarchNode) Mesh(out *nodes.StructOutput[modeling.Mesh]) {
-	if cn.Field == nil {
+	field := nodes.TryGetOutputValue(out, cn.Field, nil)
+	if field == nil {
 		out.Set(modeling.EmptyMesh(modeling.TriangleTopology))
 		return
 	}
@@ -51,7 +52,7 @@ func (cn MarchNode) Mesh(out *nodes.StructOutput[modeling.Mesh]) {
 	voxelSize := 1 / resolution
 
 	mesh := March(
-		nodes.GetOutputValue(out, cn.Field),
+		field,
 		domain,
 		voxelSize,
 		nodes.GetOutputValue(out, cn.Surface),

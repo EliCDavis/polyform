@@ -1,5 +1,7 @@
 package gltf
 
+import "github.com/EliCDavis/iter"
+
 type AnimationChannelTargetPath string
 
 const (
@@ -56,4 +58,16 @@ type Animation struct {
 	ChildOfRootProperty
 	Channels []AnimationChannel `json:"channels"` // An array of animation channels. An animation channel combines an animation sampler with a target property being animated. Different channels of the same animation **MUST NOT** have the same targets.
 	Samplers []AnimationSampler `json:"samplers"` // An array of animation samplers. An animation sampler combines timestamps with a sequence of output values and defines an interpolation algorithm.
+}
+
+func (a *Animation) addChannel(w *Writer, node GltfId, path AnimationChannelTargetPath, sampler PolyformAnimationSampler) {
+	a.Channels = append(a.Channels, AnimationChannel{
+		Sampler: len(a.Samplers),
+		Target:  AnimationChannelTarget{Path: path, Node: &node},
+	})
+	a.Samplers = append(a.Samplers, AnimationSampler{
+		Interpolation: sampler.Interpolation,
+		Input:         w.WriteScalar(AccessorComponentType_FLOAT, iter.Array(sampler.Times), 0),
+		Output:        sampler.Data.Write(w),
+	})
 }

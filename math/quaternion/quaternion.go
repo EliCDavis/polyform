@@ -221,3 +221,18 @@ func FromMatrix(k mat.Matrix4x4) Quaternion {
 
 	return result.Normalize()
 }
+
+func (q Quaternion) Slerp(o Quaternion, t float64) Quaternion {
+	dot := q.Dot(o)
+	if dot < 0 {
+		o = New(o.Dir().Flip(), -o.W())
+		dot = -dot
+	}
+	x, y := 1-t, t
+	if dot < .9995 {
+		theta := math.Acos(dot)
+		x = math.Sin(x*theta) / math.Sin(theta)
+		y = math.Sin(y*theta) / math.Sin(theta)
+	}
+	return New(q.Dir().Scale(x).Add(o.Dir().Scale(y)), q.W()*x+o.W()*y).Normalize()
+}

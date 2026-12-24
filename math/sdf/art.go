@@ -26,18 +26,12 @@ func (n DisplaceNode) Description() string {
 }
 
 func (n DisplaceNode) Field(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.Primitive == nil {
-		return
-	}
-
-	primitive := nodes.GetOutputValue(out, n.Primitive)
-
-	if n.Displacement == nil {
+	primitive := nodes.TryGetOutputValue(out, n.Primitive, nil)
+	displacement := nodes.TryGetOutputValue(out, n.Displacement, nil)
+	if primitive == nil || displacement == nil {
 		out.Set(primitive)
 		return
 	}
-
-	displacement := nodes.GetOutputValue(out, n.Displacement)
 	out.Set(func(v vector3.Float64) float64 {
 		return Displace(primitive, displacement, v)
 	})

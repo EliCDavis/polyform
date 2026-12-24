@@ -161,12 +161,13 @@ func (n UnionNode) Description() string {
 }
 
 func (n UnionNode) Union(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	fields := nodes.GetOutputValues(out, n.Fields)
-	if len(fields) == 0 {
+	if len(n.Fields) == 0 {
 		out.CaptureError(errors.New("No fields provided to union"))
 		return
 	}
-	out.Set(Union(fields...))
+	if fields := presentFields(out, n.Fields); len(fields) > 0 {
+		out.Set(Union(fields...))
+	}
 }
 
 type SmoothUnionNode struct {
@@ -179,12 +180,13 @@ func (n SmoothUnionNode) Description() string {
 }
 
 func (n SmoothUnionNode) Union(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	fields := nodes.GetOutputValues(out, n.Fields)
-	if len(fields) == 0 {
+	if len(n.Fields) == 0 {
 		out.CaptureError(errors.New("No fields provided to union"))
 		return
 	}
-	out.Set(SmoothUnion(nodes.GetOutputValue(out, n.Radius), fields...))
+	if fields := presentFields(out, n.Fields); len(fields) > 0 {
+		out.Set(SmoothUnion(nodes.GetOutputValue(out, n.Radius), fields...))
+	}
 }
 
 type IntersectionNode struct {
@@ -196,12 +198,13 @@ func (n IntersectionNode) Description() string {
 }
 
 func (n IntersectionNode) Intersection(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	fields := nodes.GetOutputValues(out, n.Fields)
-	if len(fields) == 0 {
+	if len(n.Fields) == 0 {
 		out.CaptureError(errors.New("No fields provided to intersect"))
 		return
 	}
-	out.Set(Intersect(fields...))
+	if fields := presentFields(out, n.Fields); len(fields) > 0 {
+		out.Set(Intersect(fields...))
+	}
 }
 
 type SmoothIntersectionNode struct {
@@ -214,12 +217,13 @@ func (n SmoothIntersectionNode) Description() string {
 }
 
 func (n SmoothIntersectionNode) Intersection(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	fields := nodes.GetOutputValues(out, n.Fields)
-	if len(fields) == 0 {
+	if len(n.Fields) == 0 {
 		out.CaptureError(errors.New("No fields provided to intersect"))
 		return
 	}
-	out.Set(SmoothIntersect(nodes.GetOutputValue(out, n.Radius), fields...))
+	if fields := presentFields(out, n.Fields); len(fields) > 0 {
+		out.Set(SmoothIntersect(nodes.GetOutputValue(out, n.Radius), fields...))
+	}
 }
 
 type SubtractionNode struct {
@@ -232,25 +236,15 @@ func (n SubtractionNode) Description() string {
 }
 
 func (n SubtractionNode) Subtract(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.A == nil && n.B == nil {
+	b := nodes.TryGetOutputValue(out, n.B, nil)
+	a := b
+	if n.A != nil {
+		a = nodes.GetOutputValue(out, n.A)
+	}
+	if n.A == nil || a == nil || b == nil {
+		out.Set(a)
 		return
 	}
-
-	if n.A == nil {
-		b := nodes.GetOutputValue(out, n.B)
-		out.Set(func(f vector3.Float64) float64 {
-			return b(f)
-		})
-		return
-	}
-
-	if n.B == nil {
-		out.Set(nodes.GetOutputValue(out, n.A))
-		return
-	}
-
-	a := nodes.GetOutputValue(out, n.A)
-	b := nodes.GetOutputValue(out, n.B)
 	out.Set(Subtract(a, b))
 }
 
@@ -265,25 +259,15 @@ func (n SmoothSubtractionNode) Description() string {
 }
 
 func (n SmoothSubtractionNode) Subtract(out *nodes.StructOutput[sample.Vec3ToFloat]) {
-	if n.A == nil && n.B == nil {
+	b := nodes.TryGetOutputValue(out, n.B, nil)
+	a := b
+	if n.A != nil {
+		a = nodes.GetOutputValue(out, n.A)
+	}
+	if n.A == nil || a == nil || b == nil {
+		out.Set(a)
 		return
 	}
-
-	if n.A == nil {
-		b := nodes.GetOutputValue(out, n.B)
-		out.Set(func(f vector3.Float64) float64 {
-			return b(f)
-		})
-		return
-	}
-
-	if n.B == nil {
-		out.Set(nodes.GetOutputValue(out, n.A))
-		return
-	}
-
-	a := nodes.GetOutputValue(out, n.A)
-	b := nodes.GetOutputValue(out, n.B)
 	radius := nodes.GetOutputValue(out, n.Radius)
 	out.Set(SmoothSubtract(radius, a, b))
 }

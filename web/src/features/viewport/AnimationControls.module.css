@@ -73,10 +73,85 @@
 .select {
   min-width: 0;
   max-width: 160px;
-  padding: 1px 4px;
+  padding: 1px 22px 1px 4px;
   border: 2px solid #003847;
   border-radius: 2px;
   font: inherit;
+}
+
+.speed {
+  flex-shrink: 0;
+}
+
+.picker {
+  position: relative;
+  min-width: 0;
+}
+
+.pickerButton,
+.clipButton {
+  border: none;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickerButton {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  max-width: 160px;
+  height: 22px;
+  padding: 0 6px;
+  background-color: #0a2e3d;
+}
+
+.clipName {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clips {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  min-width: 100%;
+  max-height: min(320px, 50vh);
+  padding: 4px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border: 2px solid #003847;
+  border-radius: 4px;
+  background-color: #00212b;
+}
+
+.clip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.clip input {
+  flex-shrink: 0;
+  margin: 0 4px;
+  accent-color: #196d6d;
+}
+
+.clipButton {
+  flex: 1;
+  padding: 3px 6px;
+  white-space: nowrap;
+}
+
+.pickerButton:hover,
+.clipButton:hover {
+  background-color: #0f4152;
 }
 
 @container (max-width: 480px) {
@@ -94,6 +169,18 @@
     flex: 1;
     max-width: none;
   }
+
+  .speed {
+    flex: none;
+  }
+
+  .picker {
+    flex: 1;
+  }
+
+  .pickerButton {
+    max-width: none;
+  }
 }
 
 @media (pointer: coarse) {
@@ -106,7 +193,9 @@
     height: 28px;
   }
 
-  .select {
+  .select,
+  .pickerButton,
+  .clipButton {
     min-height: 32px;
   }
 }

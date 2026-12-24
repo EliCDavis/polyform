@@ -5,15 +5,20 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"reflect"
+	"slices"
 
 	"github.com/EliCDavis/iter"
 	"github.com/EliCDavis/polyform/generator/enum"
 	"github.com/EliCDavis/polyform/generator/parameter"
 	"github.com/EliCDavis/polyform/math/quaternion"
+	"github.com/EliCDavis/polyform/math/scalar"
 	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/polyform/modeling/animation"
+	"github.com/EliCDavis/polyform/modeling/morph"
+	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/vector/vector3"
 	"github.com/EliCDavis/vector/vector4"
 )
@@ -48,9 +53,11 @@ type PolyformScene struct {
 // PolyformModel is a utility structure for reading/writing to GLTF format within
 // polyform, and not an actual concept found within the GLTF format.
 type PolyformModel struct {
-	Name     string
-	Mesh     *modeling.Mesh
-	Material *PolyformMaterial
+	MorphTargets []morph.Target
+	MorphWeights []float64
+	Name         string
+	Mesh         *modeling.Mesh
+	Material     *PolyformMaterial
 
 	// TRS contains the transformation (translation, rotation, scale) for this model
 	// This is optional and it will be used if the models are deduplicated and collapsed into a list of instances.
@@ -63,18 +70,97 @@ type PolyformModel struct {
 	// If flag is not set, populating this list will cause the scene writing to fail.
 	GpuInstances []trs.TRS
 
-	// Animation is a list of animations that are applied to this model.
-	// Models with animations defined will never be deduplicated into a single list.
-	// However, these models can utilize GpuInstances and in that case the same animation will be applied to all of them.
-	// Limitations on using GpuInstances still apply.
-	Skeleton   *animation.Skeleton
-	Animations []animation.Sequence
+	// The mesh must carry Joint and Weight attributes.
+	Skeleton *rig.Joint
 
 	// Emitted from this model's node, so it follows the model's transform.
 	// GpuInstances do not repeat it.
 	Light *KHR_LightsPunctual
 
 	Children []*PolyformModel
+}
+
+func (m *PolyformModel) morphIndex(target morph.Target) (int, error) {
+	index := -1
+	for i, t := range m.MorphTargets {
+		if !t.Is(target) {
+			continue
+		}
+		if index >= 0 {
+			return -1, fmt.Errorf("model %q uses morph target %q more than once", m.Name, target.Name)
+		}
+		index = i
+	}
+	if index < 0 {
+		return -1, fmt.Errorf("morph target %q is not one of model %q's", target.Name, m.Name)
+	}
+	return index, nil
+}
+
+func (m *PolyformModel) MorphChannel(target morph.Target, curve animation.Curve) (PolyformAnimationChannel, error) {
+	index, err := m.morphIndex(target)
+	if err != nil {
+		return PolyformAnimationChannel{}, err
+	}
+	frames := animation.Frames[float64](curve)
+	c := PolyformAnimationChannel{
+		Target:     m,
+		TargetPath: AnimationChannelTargetPath_WEIGHTS,
+		Morph:      index,
+		Sampler:    PolyformAnimationSampler{Times: frames.Times(), Data: MorphWeightData(frames.Values()), Interpolation: AnimationSamplerInterpolation_LINEAR},
+	}
+	return c, c.validateMorph()
+}
+
+func (m *PolyformModel) packMorphChannels(channels []PolyformAnimationChannel) (PolyformAnimationChannel, error) {
+	packed := channels[0]
+	mix := scalar.Lerp
+	if packed.Sampler.Interpolation == AnimationSamplerInterpolation_STEP {
+		mix = func(a, b, t float64) float64 {
+			if t < 1 {
+				return a
+			}
+			return b
+		}
+	}
+	curves := make([]animation.Frames[float64], len(m.MorphTargets))
+	var times []float64
+	for _, ch := range channels {
+		name := m.MorphTargets[ch.Morph].Name
+		if curves[ch.Morph] != nil {
+			return packed, fmt.Errorf("two channels move morph target %q on model %q", name, m.Name)
+		}
+		if ch.Sampler.Interpolation != packed.Sampler.Interpolation {
+			return packed, fmt.Errorf("morph channels on model %q mix interpolations", m.Name)
+		}
+		keys, err := animation.Keyframes(ch.Sampler.Times, []float64(ch.Sampler.Data.(MorphWeightData)))
+		if err != nil {
+			return packed, err
+		}
+		curves[ch.Morph] = keys
+		times = append(times, ch.Sampler.Times...)
+	}
+	slices.Sort(times)
+	packed.Sampler.Times = slices.Compact(times)
+	if err := packed.Sampler.validateTimes(); err != nil {
+		return packed, err
+	}
+	times = packed.Sampler.Times
+	weights := make(MorphWeightData, 0, len(times)*len(curves))
+	for _, t := range times {
+		for i, curve := range curves {
+			switch {
+			case curve != nil:
+				weights = append(weights, curve.At(t, mix))
+			case i < len(m.MorphWeights):
+				weights = append(weights, m.MorphWeights[i])
+			default:
+				weights = append(weights, 0)
+			}
+		}
+	}
+	packed.Sampler.Data = weights
+	return packed, nil
 }
 
 func checkInstancedGroup(model *PolyformModel) error {
@@ -88,14 +174,59 @@ func checkInstancedGroup(model *PolyformModel) error {
 }
 
 type PolyformAnimation struct {
-	Name     string
-	Channels []PolyformAnimationChannel
+	MergeWithRig bool
+	Name         string
+	Channels     []PolyformAnimationChannel
+}
+
+// glTF allows one weights channel per node.
+func (a PolyformAnimation) mergeMorphChannels() ([]PolyformAnimationChannel, error) {
+	groups := make(map[*PolyformModel][]PolyformAnimationChannel)
+	for _, ch := range a.Channels {
+		if ch.TargetPath != AnimationChannelTargetPath_WEIGHTS {
+			continue
+		}
+		if err := ch.validateMorph(); err != nil {
+			return nil, err
+		}
+		groups[ch.Target] = append(groups[ch.Target], ch)
+	}
+	if len(groups) == 0 {
+		return a.Channels, nil
+	}
+	merged := make([]PolyformAnimationChannel, 0, len(a.Channels))
+	for _, ch := range a.Channels {
+		if ch.TargetPath != AnimationChannelTargetPath_WEIGHTS {
+			merged = append(merged, ch)
+			continue
+		}
+		group, pending := groups[ch.Target]
+		if !pending {
+			continue
+		}
+		delete(groups, ch.Target)
+		weights, err := ch.Target.packMorphChannels(group)
+		if err != nil {
+			return nil, err
+		}
+		merged = append(merged, weights)
+	}
+	return merged, nil
 }
 
 type PolyformAnimationSampler struct {
 	Interpolation AnimationSamplerInterpolation
 	Times         []float64
 	Data          PolyformAnimationSamplerData
+}
+
+func (s PolyformAnimationSampler) validateTimes() error {
+	for i, t := range s.Times {
+		if !(t >= 0 && t <= math.MaxFloat32) || i > 0 && float32(t) <= float32(s.Times[i-1]) {
+			return fmt.Errorf("invalid morph time at key %d", i)
+		}
+	}
+	return nil
 }
 
 type PolyformAnimationSamplerData interface {
@@ -106,6 +237,22 @@ type Vector3AnimationSamplerData []vector3.Float64
 
 func (v Vector3AnimationSamplerData) Write(w *Writer) int {
 	return w.WriteVector3(AccessorComponentType_FLOAT, iter.Array(v), 0)
+}
+
+// MorphWeightData is key-major, then target-major, as required by glTF.
+type MorphWeightData []float64
+
+func (v MorphWeightData) Write(w *Writer) int {
+	return w.WriteScalar(AccessorComponentType_FLOAT, iter.Array(v), 0)
+}
+
+func (v MorphWeightData) validate() error {
+	for i, weight := range v {
+		if !(math.Abs(weight) <= math.MaxFloat32) {
+			return fmt.Errorf("invalid morph weight %d", i)
+		}
+	}
+	return nil
 }
 
 type RotationAnimationSamplerData []quaternion.Quaternion
@@ -122,6 +269,30 @@ type PolyformAnimationChannel struct {
 	TargetPath AnimationChannelTargetPath
 	Target     *PolyformModel
 	Sampler    PolyformAnimationSampler
+
+	// Index into the target's MorphTargets, read only for the weights path.
+	Morph int
+}
+
+func (ch PolyformAnimationChannel) validateMorph() error {
+	s := ch.Sampler
+	if ch.Target == nil {
+		return fmt.Errorf("missing morph animation model")
+	}
+	if ch.Morph < 0 || ch.Morph >= len(ch.Target.MorphTargets) {
+		return fmt.Errorf("a morph channel on model %q names none of its morph targets", ch.Target.Name)
+	}
+	data, ok := s.Data.(MorphWeightData)
+	if !ok || len(s.Times) == 0 || len(data) != len(s.Times) {
+		return fmt.Errorf("expected one weight per keyframe")
+	}
+	if s.Interpolation != AnimationSamplerInterpolation_LINEAR && s.Interpolation != AnimationSamplerInterpolation_STEP && s.Interpolation != "" {
+		return fmt.Errorf("unsupported morph interpolation %q", s.Interpolation)
+	}
+	if err := data.validate(); err != nil {
+		return err
+	}
+	return s.validateTimes()
 }
 
 type PolyformMaterial struct {

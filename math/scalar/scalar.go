@@ -30,6 +30,10 @@ func Modulo[T int | float64](a, b T) T {
 	return remainder
 }
 
+func Lerp(a, b, t float64) float64 {
+	return a + (b-a)*t
+}
+
 func SmoothStep(v, from, to float64) float64 {
 	if from == to {
 		if v < from {
