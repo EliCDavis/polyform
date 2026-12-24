@@ -214,36 +214,6 @@ func (a PolyformAnimation) mergeMorphChannels() ([]PolyformAnimationChannel, err
 	return merged, nil
 }
 
-func (a PolyformAnimation) Join(clips ...PolyformAnimation) (PolyformAnimation, error) {
-	out := PolyformAnimation{Name: a.Name, MergeWithRig: a.MergeWithRig}
-	type key struct {
-		model *PolyformModel
-		path  AnimationChannelTargetPath
-		morph int
-	}
-	seen := map[key]bool{}
-	for _, c := range append([]PolyformAnimation{a}, clips...) {
-		for _, ch := range c.Channels {
-			k := key{model: ch.Target, path: ch.TargetPath}
-			if ch.TargetPath == AnimationChannelTargetPath_WEIGHTS {
-				k.morph = ch.Morph
-			}
-			if k.model == nil {
-				return PolyformAnimation{}, fmt.Errorf("clip %q has an unbound channel", c.Name)
-			}
-			if seen[k] {
-				return PolyformAnimation{}, fmt.Errorf("clip %q repeats %s on %q", c.Name, k.path, k.model.Name)
-			}
-			seen[k] = true
-			out.Channels = append(out.Channels, ch)
-		}
-	}
-	if len(out.Channels) == 0 {
-		return PolyformAnimation{}, fmt.Errorf("no channels to join")
-	}
-	return out, nil
-}
-
 type PolyformAnimationSampler struct {
 	Interpolation AnimationSamplerInterpolation
 	Times         []float64

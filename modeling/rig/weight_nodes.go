@@ -131,23 +131,3 @@ func (n PruneSkinNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 	out.CaptureError(err)
 	out.Set(mesh)
 }
-
-type PreviewSkinNode struct {
-	Skin      nodes.Output[SkinWeights]
-	Packed    nodes.Output[modeling.Mesh] `description:"The same skin after pruning."`
-	Clip      nodes.Output[Clip]
-	Phase     nodes.Output[float64] `default:"0.0"`
-	HeatScale nodes.Output[float64] `default:"0.0" description:"Displacement drawn fully red, no colors at 0."`
-}
-
-func (PreviewSkinNode) Description() string {
-	return "Poses a pruned skin, colored by how far pruning moved each vertex."
-}
-func (n PreviewSkinNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
-	if n.Skin == nil || n.Packed == nil || n.Clip == nil {
-		return
-	}
-	mesh, err := nodes.GetOutputValue(out, n.Skin).Preview(nodes.GetOutputValue(out, n.Packed), nodes.GetOutputValue(out, n.Clip), nodes.GetOutputValue(out, n.Phase), nodes.GetOutputValue(out, n.HeatScale))
-	out.CaptureError(err)
-	out.Set(mesh)
-}

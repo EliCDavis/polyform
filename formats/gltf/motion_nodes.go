@@ -45,23 +45,3 @@ func (n MorphAnimationChannelNode) Out(out *nodes.StructOutput[PolyformAnimation
 	}
 	out.Set(channel)
 }
-
-type JoinAnimationsNode struct {
-	Name         nodes.Output[string]
-	Clips        []nodes.Output[PolyformAnimation]
-	MergeWithRig nodes.Output[bool] `description:"Add the channels to the skeleton clip of the same name."`
-}
-
-func (JoinAnimationsNode) Description() string {
-	return "Joins the channels of several animations into one."
-}
-
-func (n JoinAnimationsNode) Out(out *nodes.StructOutput[PolyformAnimation]) {
-	if n.Name == nil {
-		return
-	}
-	joined := PolyformAnimation{Name: nodes.GetOutputValue(out, n.Name), MergeWithRig: nodes.TryGetOutputValue(out, n.MergeWithRig, false)}
-	a, err := joined.Join(nodes.GetOutputValues(out, n.Clips)...)
-	out.CaptureError(err)
-	out.Set(a)
-}

@@ -389,28 +389,3 @@ func (s SkinWeights) Prune(chains []Joint, slots int) (modeling.Mesh, error) {
 	}
 	return rows.Write(s.mesh, slots), nil
 }
-
-func (s SkinWeights) Preview(packed modeling.Mesh, clip Clip, phase, heatScale float64) (modeling.Mesh, error) {
-	if !packed.HasFloat3Attribute(modeling.PositionAttribute) || packed.Float3Attribute(modeling.PositionAttribute).Len() != len(s.rows) || packed.AttributeLength() != len(s.rows) {
-		return packed, fmt.Errorf("preview requires matching vertices")
-	}
-	rest := s.mesh.Float3Attribute(modeling.PositionAttribute)
-	input := packed.Float3Attribute(modeling.PositionAttribute)
-	for i := range s.rows {
-		if rest.At(i) != input.At(i) {
-			return packed, fmt.Errorf("preview bind position differs at vertex %d", i)
-		}
-	}
-	posed, err := s.root.Pose(packed, clip, phase)
-	if err != nil || heatScale <= 0 {
-		return posed, err
-	}
-	matrices := s.root.PoseMatrices(clip, phase)
-	moved := posed.Float3Attribute(modeling.PositionAttribute)
-	colors := make([]vector3.Float64, len(s.rows))
-	for i, row := range s.rows {
-		t := math.Min(1, row.move(rest.At(i), matrices).Distance(moved.At(i))/heatScale)
-		colors[i] = vector3.New(t, .15*(1-t), 1-t)
-	}
-	return posed.SetFloat3Attribute(modeling.ColorAttribute, colors), nil
-}

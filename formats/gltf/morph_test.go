@@ -97,19 +97,9 @@ func TestOneClipMovesEachMorphOnce(t *testing.T) {
 	model := morphedTriangle(t, "smile", "blink")
 	smile, err := model.MorphChannel(model.MorphTargets[0], ramp)
 	require.NoError(t, err)
-	blink, err := model.MorphChannel(model.MorphTargets[1], ramp)
-	require.NoError(t, err)
-	clip := func(channels ...PolyformAnimationChannel) PolyformAnimation {
-		return PolyformAnimation{Name: "clip", Channels: channels}
-	}
 
-	joined, err := clip(smile).Join(clip(blink))
-	require.NoError(t, err)
-	require.Len(t, joined.Channels, 2)
-	_, err = clip(smile).Join(clip(smile))
-	require.Error(t, err)
-
-	_, err = NewWriterFromScene(PolyformScene{Models: []*PolyformModel{model}, Animations: []PolyformAnimation{clip(smile, smile)}})
+	twice := PolyformAnimation{Name: "clip", Channels: []PolyformAnimationChannel{smile, smile}}
+	_, err = NewWriterFromScene(PolyformScene{Models: []*PolyformModel{model}, Animations: []PolyformAnimation{twice}})
 	require.ErrorContains(t, err, `two channels move morph target "smile"`)
 }
 
@@ -129,16 +119,4 @@ func TestSteppedMorphChannelsHoldBetweenKeys(t *testing.T) {
 	blink.Sampler.Interpolation = AnimationSamplerInterpolation_LINEAR
 	_, err = PolyformAnimation{Channels: []PolyformAnimationChannel{smile, blink}}.mergeMorphChannels()
 	require.ErrorContains(t, err, "mix interpolations")
-}
-
-func TestJoinUsesIdentityAndRejectsConflicts(t *testing.T) {
-	a, b := &PolyformModel{Name: "repeat"}, &PolyformModel{Name: "repeat"}
-	one := func(target *PolyformModel) PolyformAnimation {
-		return PolyformAnimation{Channels: []PolyformAnimationChannel{{Target: target, TargetPath: AnimationChannelTargetPath_ROTATION}}}
-	}
-	combined, err := PolyformAnimation{Name: "two"}.Join(one(a), one(b))
-	require.NoError(t, err)
-	require.Len(t, combined.Channels, 2)
-	_, err = PolyformAnimation{Name: "conflict"}.Join(one(a), one(a))
-	require.Error(t, err)
 }

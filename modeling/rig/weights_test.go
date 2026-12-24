@@ -3,10 +3,8 @@ package rig
 import (
 	"testing"
 
-	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling"
-	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/vector/vector3"
 	"github.com/stretchr/testify/require"
 )
@@ -72,8 +70,8 @@ func TestMaskedDiffuseAndGroupPruning(t *testing.T) {
 	require.Error(t, err)
 	_, err = a.Prune([]Joint{{Name: "missing"}}, 4)
 	require.Error(t, err)
-	_, err = a.Preview(m, Clip{}, 0, .01)
-	require.NoError(t, err)
+	_, err = EditSkin(m.SetIndices([]int{0, 1, 90}), s.root)
+	require.Error(t, err)
 }
 
 func TestDiffuseChainBoundaryAndRatios(t *testing.T) {
@@ -96,23 +94,6 @@ func TestDiffuseChainBoundaryAndRatios(t *testing.T) {
 	require.Error(t, err)
 	r.Amount = -1
 	_, err = s.Diffuse(r)
-	require.Error(t, err)
-}
-
-func TestPruningHeatMeasuresPosedDistance(t *testing.T) {
-	s := editFixture(t)
-	clip := Clip{Name: "bend", Duration: 1}
-	s.root.Children[0].Motion = []Track{{Clip: clip, Rotations: animation.UniformFrames([]quaternion.Quaternion{quaternion.FromTheta(1.5, vector3.Up[float64]())}, 1)}}
-	s.rows[0] = Influences{{0, .6}, {1, .4}}
-	m, err := s.Prune(nil, 1)
-	require.NoError(t, err)
-	hot, err := s.Preview(m, clip, 0, .1)
-	require.NoError(t, err)
-	require.Equal(t, vector3.New(1., 0., 0.), hot.Float3Attribute(modeling.ColorAttribute).At(0))
-	cold, err := s.Preview(m, Clip{}, 0, .1)
-	require.NoError(t, err)
-	require.InDelta(t, 0, cold.Float3Attribute(modeling.ColorAttribute).At(0).X(), 1e-8)
-	_, err = EditSkin(m.SetIndices([]int{0, 1, 90}), s.root)
 	require.Error(t, err)
 }
 

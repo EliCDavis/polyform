@@ -29,7 +29,6 @@ func init() {
 	refutil.RegisterType[nodes.Struct[DiffuseSkinNode]](factory)
 	refutil.RegisterType[nodes.Struct[DiffuseChainNode]](factory)
 	refutil.RegisterType[nodes.Struct[PruneSkinNode]](factory)
-	refutil.RegisterType[nodes.Struct[PreviewSkinNode]](factory)
 	refutil.RegisterType[nodes.Struct[SkinPartNode]](factory)
 	refutil.RegisterType[nodes.Struct[BindSkinPartsNode]](factory)
 
