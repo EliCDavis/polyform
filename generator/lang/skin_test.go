@@ -6,7 +6,7 @@ import (
 	"github.com/EliCDavis/polyform/generator/lang"
 	_ "github.com/EliCDavis/polyform/math/sdf"
 	_ "github.com/EliCDavis/polyform/math/trs"
-	_ "github.com/EliCDavis/polyform/modeling/rig/animation"
+	_ "github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,7 +23,7 @@ part := rig.SkinPart(Field: sdf.Sphere(Radius: 1), Chain: tree)
 mesh := rig.BindSkinParts(Mesh: primitives.UvSphere(Radius: 1, Columns: 12, Rows: 6), Skeleton: tree, Parts: [part])
 working := rig.EditSkin(Mesh: mesh, Skeleton: tree)
 packed := Pack(Skin: working, Limb: limb)
-preview := rig.PreviewSkin(Skin: working, Packed: packed, Clip: animation.Clip(Name: "sample").Clip, HeatScale: 0.05)
+preview := rig.PreviewSkin(Skin: working, Packed: packed, Clip: rig.Clip(Name: "sample"), HeatScale: 0.05)
 out := Producer(Name: "check", Manifest: gltf.Manifest(Models: [gltf.Model(Mesh: preview)]))`, config())
 	require.NoError(t, err)
 	require.NotEmpty(t, glb(t, instance, "check"))

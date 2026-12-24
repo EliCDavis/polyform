@@ -62,7 +62,7 @@ func (c Curve) Compose(inner Curve) (Curve, error) {
 	return out, nil
 }
 
-func (c Curve) AngleAxis(axis vector3.Float64, from, to float64) ([]Frame[quaternion.Quaternion], error) {
+func (c Curve) AngleAxis(axis vector3.Float64, from, to float64) (Frames[quaternion.Quaternion], error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -70,15 +70,15 @@ func (c Curve) AngleAxis(axis vector3.Float64, from, to float64) ([]Frame[quater
 		return nil, fmt.Errorf("rotation needs a nonzero axis")
 	}
 	unit := axis.Normalized()
-	out := make([]Frame[quaternion.Quaternion], len(c))
+	out := make(Frames[quaternion.Quaternion], len(c))
 	for i, k := range c {
 		out[i] = NewFrame(k.time, quaternion.FromTheta(scalar.Lerp(from, to, k.val), unit))
 	}
 	return out, nil
 }
 
-func (c Curve) Vectors(from, to vector3.Float64) []Frame[vector3.Float64] {
-	out := make([]Frame[vector3.Float64], len(c))
+func (c Curve) Vectors(from, to vector3.Float64) Frames[vector3.Float64] {
+	out := make(Frames[vector3.Float64], len(c))
 	for i, k := range c {
 		out[i] = NewFrame(k.time, vector3.Lerp(from, to, k.val))
 	}

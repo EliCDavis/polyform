@@ -524,39 +524,17 @@ func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) e
 			seen[key] = true
 		}
 	}
-	anim := Animation{
-		ChildOfRootProperty: ChildOfRootProperty{
-			Name: animation.Name,
-		},
-		Channels: make([]AnimationChannel, len(animation.Channels)),
-		Samplers: make([]AnimationSampler, 0),
-	}
-	for i, channel := range animation.Channels {
-		samplerIndex := len(anim.Samplers)
-		anim.Samplers = append(anim.Samplers, AnimationSampler{
-			Interpolation: channel.Sampler.Interpolation,
-			Input:         w.WriteScalar(AccessorComponentType_FLOAT, iter.Array(channel.Sampler.Times), 0),
-			Output:        channel.Sampler.Data.Write(w),
+	if match == nil {
+		w.animations = append(w.animations, Animation{
+			ChildOfRootProperty: ChildOfRootProperty{Name: animation.Name},
+			Channels:            make([]AnimationChannel, 0, len(animation.Channels)),
+			Samplers:            make([]AnimationSampler, 0, len(animation.Channels)),
 		})
-
-		target := w.modelIndices[channel.Target]
-		anim.Channels[i] = AnimationChannel{
-			Sampler: samplerIndex,
-			Target: AnimationChannelTarget{
-				Path: channel.TargetPath,
-				Node: &target,
-			},
-		}
+		match = &w.animations[len(w.animations)-1]
 	}
-	if match != nil {
-		for i := range anim.Channels {
-			anim.Channels[i].Sampler += len(match.Samplers)
-		}
-		match.Channels = append(match.Channels, anim.Channels...)
-		match.Samplers = append(match.Samplers, anim.Samplers...)
-		return nil
+	for _, channel := range animation.Channels {
+		match.addChannel(w, w.modelIndices[channel.Target], channel.TargetPath, channel.Sampler)
 	}
-	w.animations = append(w.animations, anim)
 	return w.bitW.Error()
 }
 
@@ -1254,17 +1232,17 @@ func (w *Writer) addSkin(skeleton rig.Joint) (skin GltfId, root GltfId, err erro
 	locals := skeleton.LocalMatrices()
 	root = len(w.nodes)
 	jointNodes := make([]GltfId, len(joints))
-	localRotations := make([]quaternion.Quaternion, len(joints))
+	rests := make([]trs.TRS, len(joints))
 
 	for i, joint := range joints {
 		local, err := trs.FromMatrix(locals[i])
 		if err != nil {
 			return 0, 0, fmt.Errorf("joint %q: glTF nodes can not hold this transform: %w", joint.Name, err)
 		}
+		rests[i] = local
 		translation := local.Position().ToFixedArr()
 		rotation := local.Rotation().ToArr()
 		scale := local.Scale().ToFixedArr()
-		localRotations[i] = local.Rotation()
 		jointNodes[i] = root + i
 		w.nodes = append(w.nodes, Node{
 			Name:        joint.Name,
@@ -1318,30 +1296,30 @@ func (w *Writer) addSkin(skeleton rig.Joint) (skin GltfId, root GltfId, err erro
 		}
 		for i, joint := range joints {
 			track, _ := joint.Track(clip)
-			rotations := track.Rotations
-			if len(rotations) == 0 {
-				continue
+			rest := rests[i]
+			if len(track.Translations) > 0 {
+				animation.addChannel(w, jointNodes[i], AnimationChannelTargetPath_TRANSLATION, PolyformAnimationSampler{
+					Interpolation: AnimationSamplerInterpolation_LINEAR,
+					Times:         track.Translations.Times(),
+					Data:          Vector3AnimationSamplerData(track.Translations.Map(rest.Transform).Values()),
+				})
 			}
-			times := make([]float64, len(rotations))
-			values := make(RotationAnimationSamplerData, len(rotations))
-			for k, rotation := range rotations {
-				if len(rotations) > 1 {
-					times[k] = clip.Duration * float64(k) / float64(len(rotations)-1)
-				}
-				values[k] = localRotations[i].Multiply(rotation).Normalize()
+			if len(track.Rotations) > 0 {
+				animation.addChannel(w, jointNodes[i], AnimationChannelTargetPath_ROTATION, PolyformAnimationSampler{
+					Interpolation: AnimationSamplerInterpolation_LINEAR,
+					Times:         track.Rotations.Times(),
+					Data: RotationAnimationSamplerData(track.Rotations.Map(func(q quaternion.Quaternion) quaternion.Quaternion {
+						return rest.Rotation().Multiply(q).Normalize()
+					}).Values()),
+				})
 			}
-			animation.Channels = append(animation.Channels, AnimationChannel{
-				Sampler: len(animation.Samplers),
-				Target: AnimationChannelTarget{
-					Path: AnimationChannelTargetPath_ROTATION,
-					Node: &jointNodes[i],
-				},
-			})
-			animation.Samplers = append(animation.Samplers, AnimationSampler{
-				Interpolation: AnimationSamplerInterpolation_LINEAR,
-				Input:         w.WriteScalar(AccessorComponentType_FLOAT, iter.Array(times), 0),
-				Output:        values.Write(w),
-			})
+			if len(track.Scales) > 0 {
+				animation.addChannel(w, jointNodes[i], AnimationChannelTargetPath_SCALE, PolyformAnimationSampler{
+					Interpolation: AnimationSamplerInterpolation_LINEAR,
+					Times:         track.Scales.Times(),
+					Data:          Vector3AnimationSamplerData(track.Scales.Map(rest.Scale().MultByVector).Values()),
+				})
+			}
 		}
 		if shared {
 			w.animations[index] = animation

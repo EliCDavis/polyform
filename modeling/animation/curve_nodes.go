@@ -32,6 +32,27 @@ func (n FloatCurveNode) Out(out *nodes.StructOutput[Curve]) {
 	out.Set(c)
 }
 
+type UniformCurveNode struct {
+	Values   nodes.Output[[]float64]
+	Duration nodes.Output[float64] `description:"Seconds." default:"1"`
+}
+
+func (UniformCurveNode) Description() string {
+	return "Spreads values evenly across a duration as a curve."
+}
+
+func (n UniformCurveNode) Out(out *nodes.StructOutput[Curve]) {
+	if n.Values == nil {
+		return
+	}
+	c := Curve(UniformFrames(nodes.GetOutputValue(out, n.Values), nodes.GetOutputValue(out, n.Duration)))
+	if err := c.Validate(); err != nil {
+		out.CaptureError(err)
+		return
+	}
+	out.Set(c)
+}
+
 type SampleCurveNode struct {
 	Curve nodes.Output[Curve]
 	Time  nodes.Output[float64]
@@ -64,7 +85,7 @@ func (AngleAxisNode) Description() string {
 	return "Turns a curve into rotations about an axis, From at 0 and To at 1, in radians."
 }
 
-func (n AngleAxisNode) Out(out *nodes.StructOutput[[]Frame[quaternion.Quaternion]]) {
+func (n AngleAxisNode) Out(out *nodes.StructOutput[Frames[quaternion.Quaternion]]) {
 	if n.Curve == nil || n.Axis == nil || n.From == nil || n.To == nil {
 		return
 	}
@@ -83,7 +104,7 @@ func (VectorFramesNode) Description() string {
 	return "Turns a curve into vectors, From at 0 and To at 1."
 }
 
-func (n VectorFramesNode) Out(out *nodes.StructOutput[[]Frame[vector3.Float64]]) {
+func (n VectorFramesNode) Out(out *nodes.StructOutput[Frames[vector3.Float64]]) {
 	if n.Curve == nil || n.From == nil || n.To == nil {
 		return
 	}
@@ -99,7 +120,7 @@ func (RotationKeysNode) Description() string {
 	return "Rotation frames at individual times in seconds."
 }
 
-func (n RotationKeysNode) Out(out *nodes.StructOutput[[]Frame[quaternion.Quaternion]]) {
+func (n RotationKeysNode) Out(out *nodes.StructOutput[Frames[quaternion.Quaternion]]) {
 	if n.Times == nil || n.Values == nil {
 		return
 	}
@@ -117,7 +138,7 @@ func (VectorKeysNode) Description() string {
 	return "Vector frames at individual times in seconds."
 }
 
-func (n VectorKeysNode) Out(out *nodes.StructOutput[[]Frame[vector3.Float64]]) {
+func (n VectorKeysNode) Out(out *nodes.StructOutput[Frames[vector3.Float64]]) {
 	if n.Times == nil || n.Values == nil {
 		return
 	}

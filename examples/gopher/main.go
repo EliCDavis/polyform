@@ -9,8 +9,10 @@ import (
 	"github.com/EliCDavis/polyform/formats/gltf"
 	"github.com/EliCDavis/polyform/math/geometry"
 	"github.com/EliCDavis/polyform/modeling"
+	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/modeling/marching"
 	"github.com/EliCDavis/polyform/modeling/meshops"
+	"github.com/EliCDavis/polyform/modeling/motion"
 	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/vector/vector3"
 )
@@ -114,7 +116,7 @@ func main() {
 		wagAngles[i] = 0.6 * math.Sin(2*math.Pi*float64(i)/float64(len(wagAngles)-1))
 	}
 
-	tail := check(chain("tail", tailStart, tailEnd).AnimateChain(wag, wagAngles, vector3.Up[float64](), 0))
+	tail := check(motion.Bend{Angle: animation.Curve(animation.UniformFrames(wagAngles, wag.Duration)), Axis: vector3.Up[float64]()}.Apply(chain("tail", tailStart, tailEnd), wag))
 	arm := chain("arm.L", armStart, hand)
 	leg := chain("leg.L", legStart, footPos)
 
@@ -126,7 +128,7 @@ func main() {
 		check(leg.Mirror(vector3.Right[float64](), ".L", ".R")),
 	))
 
-	mesh = check(rig.GeodesicBinder{
+	mesh = check(rig.VoxelBinder{
 		VoxelSize:     0.05,
 		Stiffness:     0.2,
 		Inside:        gopher.Float1Functions[modeling.PositionAttribute],

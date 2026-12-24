@@ -7,10 +7,27 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/EliCDavis/polyform/math/mat"
+	"github.com/EliCDavis/polyform/math/scalar"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/polyform/modeling/surface"
+	"github.com/EliCDavis/vector/vector3"
 	"github.com/EliCDavis/vector/vector4"
 )
+
+func firstVertexAtPosition(m modeling.Mesh) []int {
+	positions := m.Float3Attribute(modeling.PositionAttribute)
+	first := make([]int, positions.Len())
+	seen := make(map[vector3.Float64]int)
+	for v := range first {
+		p := positions.At(v)
+		if _, ok := seen[p]; !ok {
+			seen[p] = v
+		}
+		first[v] = seen[p]
+	}
+	return first
+}
 
 const MaxInfluences = 4
 
@@ -55,6 +72,14 @@ func (in Influences) limit(max int) Influences {
 	return kept
 }
 
+func (in Influences) move(p vector3.Float64, matrices []mat.Matrix4x4) vector3.Float64 {
+	out := vector3.Zero[float64]()
+	for _, influence := range in {
+		out = out.Add(matrices[influence.Joint].MulPosition(p).Scale(influence.Weight))
+	}
+	return out
+}
+
 type Skin []Influences
 
 func ReadSkin(m modeling.Mesh) (Skin, error) {
@@ -70,11 +95,9 @@ func ReadSkin(m modeling.Mesh) (Skin, error) {
 	for v := range skin {
 		joint := joints.At(v)
 		weight := weights.At(v)
-		j := [4]float64{joint.X(), joint.Y(), joint.Z(), joint.W()}
-		w := [4]float64{weight.X(), weight.Y(), weight.Z(), weight.W()}
-		for i := range j {
-			if w[i] > 0 {
-				skin[v] = append(skin[v], Influence{Joint: int(j[i]), Weight: w[i]})
+		for i := range MaxInfluences {
+			if weight.Component(i) > 0 {
+				skin[v] = append(skin[v], Influence{Joint: int(joint.Component(i)), Weight: weight.Component(i)})
 			}
 		}
 	}
@@ -85,7 +108,7 @@ func (s Skin) Write(m modeling.Mesh, max int) modeling.Mesh {
 	joints := make([]vector4.Float64, len(s))
 	weights := make([]vector4.Float64, len(s))
 	for v, vertex := range s {
-		var joint, weight [4]float64
+		var joint, weight [MaxInfluences]float64
 		kept := vertex.limit(max)
 		if len(kept) == 0 {
 			weight[0] = 1
@@ -94,8 +117,8 @@ func (s Skin) Write(m modeling.Mesh, max int) modeling.Mesh {
 			joint[i] = float64(influence.Joint)
 			weight[i] = influence.Weight
 		}
-		joints[v] = vector4.New(joint[0], joint[1], joint[2], joint[3])
-		weights[v] = vector4.New(weight[0], weight[1], weight[2], weight[3])
+		joints[v] = vector4.FromArray(joint[:])
+		weights[v] = vector4.FromArray(weight[:])
 	}
 	return m.
 		SetFloat4Attribute(modeling.JointAttribute, joints).
@@ -127,10 +150,10 @@ func (s Skin) Smooth(m modeling.Mesh, iterations int, amount float64) (Skin, err
 	if m.Topology() != modeling.TriangleTopology {
 		return s, errors.New("smoothing skin weights needs a triangle mesh")
 	}
-	amount = math.Max(0, math.Min(1, amount))
+	amount = scalar.Clamp(amount, 0, 1)
 
 	// Flat-shaded meshes and UV seams repeat a position, and those vertices must keep equal weights.
-	groupOf := m.FirstVertexAtPosition()
+	groupOf := firstVertexAtPosition(m)
 	if len(groupOf) != len(s) {
 		return s, fmt.Errorf("skin has %d vertices, but the mesh has %d", len(s), len(groupOf))
 	}
@@ -148,9 +171,10 @@ func (s Skin) Smooth(m modeling.Mesh, iterations int, amount float64) (Skin, err
 	neighbours := make([][]int, len(groupOf))
 	indices := m.Indices()
 	for t := 0; t+2 < indices.Len(); t += 3 {
-		tri := [3]int{groupOf[indices.At(t)], groupOf[indices.At(t+1)], groupOf[indices.At(t+2)]}
-		for i := range tri {
-			neighbours[tri[i]] = append(neighbours[tri[i]], tri[(i+1)%3], tri[(i+2)%3])
+		corners := vector3.New(groupOf[indices.At(t)], groupOf[indices.At(t+1)], groupOf[indices.At(t+2)])
+		for range 3 {
+			neighbours[corners.X()] = append(neighbours[corners.X()], corners.Y(), corners.Z())
+			corners = corners.YZX()
 		}
 	}
 	for g := range neighbours {
@@ -197,11 +221,11 @@ func (s Skin) Transfer(source, destination modeling.Mesh, b surface.Binding) (mo
 	if !destination.HasFloat3Attribute(modeling.PositionAttribute) || destination.Float3Attribute(modeling.PositionAttribute).Len() != b.Len() {
 		return modeling.Mesh{}, fmt.Errorf("expected %d destination vertices", b.Len())
 	}
-	rows, err := surface.Interpolate(b, source, func(i int) Influences { return s[i] }, func(rows [3]Influences, w [3]float64) Influences {
+	rows, err := surface.Interpolate(b, source, func(i int) Influences { return s[i] }, func(rows [3]Influences, w vector3.Float64) Influences {
 		var result Influences
 		for i, row := range rows {
 			for _, inf := range row {
-				if weight := inf.Weight * w[i]; weight > 0 {
+				if weight := inf.Weight * w.Component(i); weight > 0 {
 					result = result.add(inf.Joint, weight)
 				}
 			}

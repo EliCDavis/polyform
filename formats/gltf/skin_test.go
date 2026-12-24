@@ -6,6 +6,8 @@ import (
 
 	"github.com/EliCDavis/polyform/formats/gltf"
 	"github.com/EliCDavis/polyform/math/geometry"
+	"github.com/EliCDavis/polyform/modeling/animation"
+	"github.com/EliCDavis/polyform/modeling/motion"
 	"github.com/EliCDavis/polyform/modeling/primitives"
 	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/vector/vector3"
@@ -19,11 +21,11 @@ func skinnedLimb(t *testing.T) (*gltf.PolyformModel, rig.Joint) {
 		vector3.New(0., 0., -0.9), vector3.New(0., 0., 0.), vector3.New(0., 0., 0.9),
 	}, false)))
 	require.NoError(t, err)
-	limb, err = limb.AnimateChain(rig.Clip{Name: "bend", Duration: 2}, []float64{0, 0.5, 0}, vector3.Up[float64](), 0)
+	limb, err = motion.Bend{Angle: animation.Curve(animation.UniformFrames([]float64{0, 0.5, 0}, 2)), Axis: vector3.Up[float64]()}.Apply(limb, rig.Clip{Name: "bend", Duration: 2})
 	require.NoError(t, err)
 
 	box := primitives.Cube{Width: 0.4, Height: 0.4, Depth: 2, Dimensions: 4}.Welded()
-	box, err = rig.GeodesicBinder{VoxelSize: 0.1, MaxInfluences: 4}.Bind(box, limb)
+	box, err = rig.VoxelBinder{VoxelSize: 0.1, MaxInfluences: 4}.Bind(box, limb)
 	require.NoError(t, err)
 	return &gltf.PolyformModel{Name: "limb", Mesh: &box, Skeleton: &limb}, limb
 }
@@ -76,6 +78,35 @@ func TestWrite_EachClipBecomesAnAnimationOfTheJointsItMoves(t *testing.T) {
 		assert.Equal(t, 3, times.Count)
 		assert.Equal(t, []float64{2}, times.Max)
 	}
+}
+
+func TestWrite_JointTranslationAndScaleIncludeTheRestPose(t *testing.T) {
+	model, limb := skinnedLimb(t)
+	var err error
+	limb.Children[0], err = limb.Children[0].AddTrack(rig.Track{
+		Clip:         rig.Clip{Name: "bend", Duration: 2},
+		Translations: animation.UniformFrames([]vector3.Float64{vector3.Zero[float64](), vector3.New(0., 0., 0.5)}, 2),
+		Scales:       animation.UniformFrames([]vector3.Float64{vector3.One[float64](), vector3.Fill(2.)}, 1),
+	})
+	require.NoError(t, err)
+	model.Skeleton = &limb
+
+	var buf bytes.Buffer
+	require.NoError(t, gltf.WriteText(gltf.PolyformScene{Models: []*gltf.PolyformModel{model}}, &buf, nil))
+	doc, err := gltf.ParseGLTF(&buf)
+	require.NoError(t, err)
+
+	require.Len(t, doc.Animations, 1)
+	bend := doc.Animations[0]
+	largest := map[gltf.AnimationChannelTargetPath][]float64{}
+	for _, channel := range bend.Channels {
+		if *channel.Target.Node == doc.Skins[0].Joints[1] {
+			largest[channel.Target.Path] = doc.Accessors[bend.Samplers[channel.Sampler].Output].Max
+		}
+	}
+	require.Len(t, largest, 3)
+	assert.InDelta(t, 1.4, largest[gltf.AnimationChannelTargetPath_TRANSLATION][2], 1e-6)
+	assert.InDelta(t, 2, largest[gltf.AnimationChannelTargetPath_SCALE][0], 1e-6)
 }
 
 func TestWrite_MergeModelChannelsWithRig(t *testing.T) {

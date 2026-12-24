@@ -6,6 +6,7 @@ import (
 	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling"
+	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/vector/vector3"
 	"github.com/stretchr/testify/require"
 )
@@ -101,7 +102,7 @@ func TestDiffuseChainBoundaryAndRatios(t *testing.T) {
 func TestPruningHeatMeasuresPosedDistance(t *testing.T) {
 	s := editFixture(t)
 	clip := Clip{Name: "bend", Duration: 1}
-	s.root.Children[0].Motion = []Track{{Clip: clip, Rotations: []quaternion.Quaternion{quaternion.FromTheta(1.5, vector3.Up[float64]())}}}
+	s.root.Children[0].Motion = []Track{{Clip: clip, Rotations: animation.UniformFrames([]quaternion.Quaternion{quaternion.FromTheta(1.5, vector3.Up[float64]())}, 1)}}
 	s.rows[0] = Influences{{0, .6}, {1, .4}}
 	m, err := s.Prune(nil, 1)
 	require.NoError(t, err)

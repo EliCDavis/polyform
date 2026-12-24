@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/EliCDavis/polyform/math/sample"
+	"github.com/EliCDavis/polyform/math/scalar"
 	"github.com/EliCDavis/polyform/math/sdf"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/vector/vector3"
@@ -98,7 +99,7 @@ func (s SkinWeights) region(r WeightRegion) (stencils, error) {
 		return nil, fmt.Errorf("expected amount in [0,1], nonnegative fade and iterations")
 	}
 	pos := s.mesh.Float3Attribute(modeling.PositionAttribute)
-	first := s.mesh.FirstVertexAtPosition()
+	first := firstVertexAtPosition(s.mesh)
 	mask := sdf.Falloff(r.Mask, r.Fade)
 	active := make([]int, len(s.rows))
 	var work stencils
@@ -126,11 +127,12 @@ func (s SkinWeights) region(r WeightRegion) (stencils, error) {
 	adj := make([][]int, len(work))
 	indices := s.mesh.Indices()
 	for t := 0; t+2 < indices.Len(); t += 3 {
-		for j := range 3 {
-			a := active[first[indices.At(t+j)]] - 1
-			if a >= 0 {
-				adj[a] = append(adj[a], first[indices.At(t+(j+1)%3)], first[indices.At(t+(j+2)%3)])
+		corners := vector3.New(first[indices.At(t)], first[indices.At(t+1)], first[indices.At(t+2)])
+		for range 3 {
+			if a := active[corners.X()] - 1; a >= 0 {
+				adj[a] = append(adj[a], corners.Y(), corners.Z())
 			}
+			corners = corners.YZX()
 		}
 	}
 	for i, list := range adj {
@@ -312,7 +314,7 @@ func (s SkinWeights) DiffuseChain(chain Joint, support string, r WeightRegion, e
 		for _, a := range s.rows[i] {
 			totals[group[a.Joint]] += a.Weight
 		}
-		v := min(1, max(0, values[i]))
+		v := scalar.Clamp(values[i], 0, 1)
 		desired := [2]float64{1 - v, v}
 		row := make(Influences, 0, len(s.rows[i])+1)
 		for _, a := range s.rows[i] {
@@ -407,11 +409,7 @@ func (s SkinWeights) Preview(packed modeling.Mesh, clip Clip, phase, heatScale f
 	moved := posed.Float3Attribute(modeling.PositionAttribute)
 	colors := make([]vector3.Float64, len(s.rows))
 	for i, row := range s.rows {
-		p := vector3.Zero[float64]()
-		for _, a := range row {
-			p = p.Add(matrices[a.Joint].MulPosition(rest.At(i)).Scale(a.Weight))
-		}
-		t := math.Min(1, p.Distance(moved.At(i))/heatScale)
+		t := math.Min(1, row.move(rest.At(i), matrices).Distance(moved.At(i))/heatScale)
 		colors[i] = vector3.New(t, .15*(1-t), 1-t)
 	}
 	return posed.SetFloat3Attribute(modeling.ColorAttribute, colors), nil

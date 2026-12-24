@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/EliCDavis/polyform/modeling"
+	"github.com/EliCDavis/polyform/modeling/meshops"
 	"github.com/EliCDavis/polyform/modeling/surface"
 	"github.com/EliCDavis/vector/vector3"
 )
@@ -114,28 +115,24 @@ func (t Target) Mirror(name string, origin, normal vector3.Float64, maxDistance 
 		return Target{}, err
 	}
 	axis := normal.Normalized()
-	points := make([]vector3.Float64, len(t.Positions))
-	t.base.ScanFloat3Attribute(modeling.PositionAttribute, func(i int, p vector3.Float64) { points[i] = origin.Add(p.Sub(origin).Reflect(axis)) })
-	b, err := surface.Bind(t.base, points, maxDistance)
+	b, err := surface.BindMesh(t.base, meshops.Mirror(t.base, origin, axis), maxDistance)
 	if err != nil {
 		return Target{}, err
 	}
-	sample := func(d []vector3.Float64) []vector3.Float64 {
-		if d == nil {
-			return nil
-		}
-		result := make([]vector3.Float64, len(points))
-		for i := range result {
-			s := b.Sample(i)
-			var delta vector3.Float64
-			for k, j := range s.Vertices {
-				delta = delta.Add(d[j].Scale(s.Weights[k]))
-			}
-			result[i] = delta.Reflect(axis)
-		}
-		return result
+	out := Target{Name: name, base: t.base}
+	if out.Positions, err = t.mirrored(b, t.Positions, axis); err != nil || t.Normals == nil {
+		return out, err
 	}
-	return Target{Name: name, base: t.base, Positions: sample(t.Positions), Normals: sample(t.Normals)}, nil
+	out.Normals, err = t.mirrored(b, t.Normals, axis)
+	return out, err
+}
+
+func (t Target) mirrored(b surface.Binding, deltas []vector3.Float64, axis vector3.Float64) ([]vector3.Float64, error) {
+	moved, err := b.SampleAttribute3D(t.base.SetFloat3Attribute(modeling.PositionAttribute, deltas), modeling.PositionAttribute)
+	for i, delta := range moved {
+		moved[i] = delta.Reflect(axis)
+	}
+	return moved, err
 }
 
 func (t Target) Transfer(b surface.Binding, attachment modeling.Mesh) (Target, error) {

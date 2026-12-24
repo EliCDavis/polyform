@@ -100,7 +100,7 @@ func TestMirrorReflectsBonesAndRenames(t *testing.T) {
 func TestMirrorReflectsMotion(t *testing.T) {
 	clip := rig.Clip{Name: "wave", Duration: 1}
 	arm := chain(t, "arm.L", vector3.New(0.5, 0., 0.), vector3.New(1.5, 0., 0.))
-	arm.Motion = []rig.Track{{Clip: clip, Rotations: []quaternion.Quaternion{quaternion.FromTheta(0.5, vector3.Up[float64]())}}}
+	arm.Motion = []rig.Track{{Clip: clip, Rotations: animation.UniformFrames([]quaternion.Quaternion{quaternion.FromTheta(0.5, vector3.Up[float64]())}, 1)}}
 	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
 		modeling.PositionAttribute: {vector3.New(1.5, 0., 0.)},
 	}, nil, nil)
@@ -117,7 +117,7 @@ func TestMirrorReflectsMotion(t *testing.T) {
 	tip := posed.Float3Attribute(modeling.PositionAttribute).At(0)
 	mirroredTip := posedMirror.Float3Attribute(modeling.PositionAttribute).At(0)
 	assert.Greater(t, tip.Distance(vector3.New(1.5, 0., 0.)), 0.1, "the clip moves the tip")
-	assert.InDelta(t, 0, mirroredTip.Distance(vector3.New(-tip.X(), tip.Y(), tip.Z())), 1e-9)
+	assert.InDelta(t, 0, mirroredTip.Distance(tip.FlipX()), 1e-9)
 }
 
 func TestTrackTurnsAtConstantAngularSpeed(t *testing.T) {
@@ -125,59 +125,103 @@ func TestTrackTurnsAtConstantAngularSpeed(t *testing.T) {
 	start := quaternion.Identity()
 	end := quaternion.FromTheta(2*math.Pi/3, axis)
 	want := quaternion.FromTheta(math.Pi/6, axis)
-	for _, q := range []quaternion.Quaternion{end, quaternion.New(end.Dir().Scale(-1), -end.W())} {
-		got := rig.Track{Rotations: []quaternion.Quaternion{start, q}}.At(.25)
-		require.InDelta(t, 1., got.Dot(want), 1e-9)
+	for _, q := range []quaternion.Quaternion{end, quaternion.New(end.Dir().Flip(), -end.W())} {
+		got := rig.Track{Rotations: animation.UniformFrames([]quaternion.Quaternion{start, q}, 2)}.At(.5)
+		require.InDelta(t, 1., got.Rotation().Dot(want), 1e-9)
 	}
 }
 
-func angleOf(t *testing.T, joint rig.Joint, clip rig.Clip, key int) float64 {
-	t.Helper()
-	track, ok := joint.Track(clip)
-	require.True(t, ok, joint.Name)
-	return 2 * math.Acos(track.Rotations[key].W())
+func vectors(duration float64, values ...vector3.Float64) animation.Frames[vector3.Float64] {
+	return animation.UniformFrames(values, duration)
 }
 
-func TestAnimateChainSpreadsTheBendOverItsBones(t *testing.T) {
-	clip := rig.Clip{Name: "bend", Duration: 1}
-	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.), vector3.New(0., 0., 2.))
+func TestTrackMovesAndScalesAlongTheJointsOwnAxes(t *testing.T) {
+	clip := rig.Clip{Name: "stretch", Duration: 1}
+	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(1., 0., 0.), vector3.New(2., 0., 0.))
+	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
+		modeling.PositionAttribute: {vector3.New(0.5, 0., 0.), vector3.New(1.5, 0., 0.)},
+	}, nil, nil)
+	mesh = rig.Skin{{{Joint: 0, Weight: 1}}, {{Joint: 1, Weight: 1}}}.Write(mesh, 4)
 
-	animated, err := limb.AnimateChain(clip, []float64{0, 1}, vector3.Up[float64](), 0)
+	animated, err := limb.AddTrack(rig.Track{
+		Clip:         clip,
+		Translations: vectors(1, vector3.Zero[float64](), vector3.New(0., 0., 3.)),
+		Scales:       vectors(1, vector3.One[float64](), vector3.Fill(2.)),
+	})
 	require.NoError(t, err)
+	assert.Empty(t, limb.Clips(), "the skeleton passed in is left as it was")
 
-	joints, _ := animated.Flatten()
-	assert.InDelta(t, 0.5, angleOf(t, joints[0], clip, 1), 1e-9)
-	assert.InDelta(t, 0.5, angleOf(t, joints[1], clip, 1), 1e-9)
-	_, moves := joints[2].Track(clip)
-	assert.False(t, moves, "the end joint has no bone to turn")
-	assert.Empty(t, limb.Motion, "the chain passed in is left as it was")
+	for phase, want := range map[float64][]float64{0: {0.5, 1.5}, 0.5: {2.25, 3.75}, 1: {4, 6}} {
+		posed, err := animated.Pose(mesh, clip, phase)
+		require.NoError(t, err)
+		for v, x := range want {
+			assert.InDelta(t, 0, posed.Float3Attribute(modeling.PositionAttribute).At(v).Distance(vector3.New(x, 0., 0.)), 1e-9, "phase %g vertex %d", phase, v)
+		}
+	}
 }
 
-func TestAnimateChainFalloffMovesTheBendTowardTheTip(t *testing.T) {
-	clip := rig.Clip{Name: "bend", Duration: 1}
-	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.), vector3.New(0., 0., 2.))
-
-	animated, err := limb.AnimateChain(clip, []float64{1}, vector3.Up[float64](), 1)
+func TestMirrorReflectsTranslationAndScale(t *testing.T) {
+	clip := rig.Clip{Name: "reach", Duration: 1}
+	arm := chain(t, "arm.L", vector3.New(0.5, 1., 0.2), vector3.New(1.5, 0.5, 0.4))
+	arm, err := arm.AddTrack(rig.Track{
+		Clip:         clip,
+		Translations: vectors(1, vector3.New(0.3, 0.5, 0.7)),
+		Rotations:    animation.UniformFrames([]quaternion.Quaternion{quaternion.FromTheta(0.6, vector3.New(1., 2., 3.))}, 1),
+		Scales:       vectors(1, vector3.New(1.5, 0.5, 2.)),
+	})
+	require.NoError(t, err)
+	mirrored, err := arm.Mirror(vector3.Right[float64](), ".L", ".R")
 	require.NoError(t, err)
 
-	joints, _ := animated.Flatten()
-	_, moves := joints[0].Track(clip)
-	assert.False(t, moves, "a joint with no share of the bend gets no track")
-	assert.InDelta(t, 1, angleOf(t, joints[1], clip, 0), 1e-9)
+	p := vector3.New(1.1, 0.9, -0.4)
+	moved := arm.PoseMatrices(clip, 0)[0].MulPosition(p)
+	assert.InDelta(t, 0, mirrored.PoseMatrices(clip, 0)[0].MulPosition(p.FlipX()).Distance(moved.FlipX()), 1e-9)
 }
 
-func TestAnimateChainRefusesAClipTheChainAlreadyHas(t *testing.T) {
-	clip := rig.Clip{Name: "bend", Duration: 1}
-	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.))
+func TestAddTrackFillsAClipsMissingChannelsOnly(t *testing.T) {
+	clip := rig.Clip{Name: "walk", Duration: 1}
+	bob := rig.Track{Clip: clip, Translations: vectors(1, vector3.Up[float64]())}
+	turn := rig.Track{Clip: clip, Rotations: animation.UniformFrames([]quaternion.Quaternion{quaternion.FromTheta(1, vector3.Up[float64]())}, 1)}
 
-	once, err := limb.AnimateChain(clip, []float64{1}, vector3.Up[float64](), 0)
+	hips, err := chain(t, "hips", vector3.New(0., 0., 0.), vector3.New(0., 1., 0.)).AddTrack(bob)
 	require.NoError(t, err)
-	_, err = once.AnimateChain(clip, []float64{1}, vector3.Up[float64](), 0)
-	assert.ErrorContains(t, err, "limb.0")
+	hips, err = hips.AddTrack(turn)
+	require.NoError(t, err)
+	require.Len(t, hips.Motion, 1)
+	assert.Len(t, hips.Motion[0].Translations, 1)
+	assert.Len(t, hips.Motion[0].Rotations, 1)
 
-	other, err := once.AnimateChain(rig.Clip{Name: "idle", Duration: 3}, []float64{1}, vector3.Up[float64](), 0)
+	_, err = hips.AddTrack(bob)
+	assert.ErrorContains(t, err, "already animated")
+}
+
+func TestLayerClipKeepsChannelsTheOverlayDoesNotKey(t *testing.T) {
+	walk := rig.Clip{Name: "walk", Duration: 1}
+	wave := rig.Clip{Name: "wave", Duration: 1}
+	both := rig.Clip{Name: "both", Duration: 1}
+	up, right := vector3.Up[float64](), vector3.Right[float64]()
+	turn := quaternion.FromTheta(0.7, up)
+	joint := rig.Joint{Name: "hips", Motion: []rig.Track{
+		{Clip: walk, Translations: vectors(1, up), Scales: vectors(1, vector3.Fill(2.))},
+		{Clip: wave, Rotations: animation.UniformFrames([]quaternion.Quaternion{turn}, 1), Scales: vectors(1, vector3.Fill(3.))},
+	}}
+
+	for additive, scale := range map[bool]float64{false: 3, true: 6} {
+		out, err := joint.LayerClip(walk, wave, both, animation.Layer{Additive: additive}, nil, 3)
+		require.NoError(t, err)
+		track, _ := out.Track(both)
+		require.Len(t, track.Translations, 3)
+		pose := track.At(0.5)
+		assert.InDelta(t, 0, pose.Position().Distance(up), 1e-9)
+		assert.InDelta(t, 1, pose.Rotation().Dot(turn), 1e-9)
+		assert.InDelta(t, scale, pose.Scale().X(), 1e-9)
+	}
+
+	joint.Motion[1].Translations = vectors(1, right)
+	out, err := joint.LayerClip(walk, wave, both, animation.Layer{Additive: true}, nil, 3)
 	require.NoError(t, err)
-	assert.Len(t, other.Clips(), 2)
+	track, _ := out.Track(both)
+	assert.InDelta(t, 0, track.At(0.5).Position().Distance(up.Add(right)), 1e-9)
 }
 
 func TestLayerClipMask(t *testing.T) {
@@ -186,7 +230,10 @@ func TestLayerClipMask(t *testing.T) {
 	dst := rig.Clip{Name: "together", Duration: 2}
 	neutral := quaternion.Identity()
 	turn := quaternion.FromTheta(.7, vector3.Up[float64]())
-	tracks := []rig.Track{{Clip: a, Rotations: []quaternion.Quaternion{neutral, neutral}}, {Clip: b, Rotations: []quaternion.Quaternion{neutral, turn}}}
+	tracks := []rig.Track{
+		{Clip: a, Rotations: animation.UniformFrames([]quaternion.Quaternion{neutral, neutral}, 2)},
+		{Clip: b, Rotations: animation.UniformFrames([]quaternion.Quaternion{neutral, turn}, 1)},
+	}
 	root := rig.Joint{Name: "base", Motion: tracks, Children: []rig.Joint{{Name: "hinge", Motion: tracks}}}
 	composed, err := root.LayerClip(a, b, dst, animation.Layer{Start: .5}, []string{"hinge"}, 5)
 	require.NoError(t, err)
@@ -195,16 +242,17 @@ func TestLayerClipMask(t *testing.T) {
 	require.Len(t, root.Children[0].Motion, 2)
 	r, ok := composed.Track(dst)
 	require.True(t, ok)
-	require.Equal(t, neutral, r.Rotations[3])
+	require.Equal(t, neutral, r.Rotations[3].Val())
 	child, ok := composed.Children[0].Track(dst)
 	require.True(t, ok)
-	require.InDelta(t, 1., turn.Dot(child.Rotations[3]), 1e-8)
-	require.Equal(t, neutral, child.Rotations[4])
+	require.InDelta(t, 1., turn.Dot(child.Rotations[3].Val()), 1e-8)
+	require.Equal(t, neutral, child.Rotations[4].Val())
+	require.Equal(t, 2., child.Rotations[4].Time())
 	_, err = root.LayerClip(a, b, a, animation.Layer{}, nil, 5)
 	require.Error(t, err)
 }
 
-func TestBindGeodesicDoesNotLeakAcrossAGap(t *testing.T) {
+func TestVoxelBinderDoesNotLeakAcrossAGap(t *testing.T) {
 	box := primitives.Cube{Width: 0.4, Height: 2, Depth: 0.4, Dimensions: 6}.Welded()
 	left := box.Translate(vector3.New(-0.3, 0., 0.))
 	right := box.Translate(vector3.New(0.3, 0., 0.))
@@ -215,7 +263,7 @@ func TestBindGeodesicDoesNotLeakAcrossAGap(t *testing.T) {
 	joints, _ := skeleton.Flatten()
 	require.Equal(t, "right.0", joints[2].Name)
 
-	bound, err := rig.GeodesicBinder{VoxelSize: 0.05, MaxInfluences: 4}.Bind(left.Append(right), skeleton)
+	bound, err := rig.VoxelBinder{VoxelSize: 0.05, MaxInfluences: 4}.Bind(left.Append(right), skeleton)
 	require.NoError(t, err)
 	require.NoError(t, readSkin(t, bound).Validate(skeleton.Count()))
 
@@ -230,11 +278,11 @@ func TestBindGeodesicDoesNotLeakAcrossAGap(t *testing.T) {
 	}
 }
 
-func TestBindGeodesicBlendsBetweenTheBonesOfAChain(t *testing.T) {
+func TestVoxelBinderBlendsBetweenTheBonesOfAChain(t *testing.T) {
 	box := primitives.Cube{Width: 0.4, Height: 0.4, Depth: 4, Dimensions: 16}.Welded()
 	skeleton := chain(t, "limb", vector3.New(0., 0., -1.9), vector3.New(0., 0., 0.), vector3.New(0., 0., 1.9))
 
-	bound, err := rig.GeodesicBinder{VoxelSize: 0.05, Stiffness: 0.2, MaxInfluences: 4}.Bind(box, skeleton)
+	bound, err := rig.VoxelBinder{VoxelSize: 0.05, Stiffness: 0.2, MaxInfluences: 4}.Bind(box, skeleton)
 	require.NoError(t, err)
 	require.NoError(t, readSkin(t, bound).Validate(skeleton.Count()))
 
@@ -253,16 +301,16 @@ func TestBindGeodesicBlendsBetweenTheBonesOfAChain(t *testing.T) {
 	}
 }
 
-func TestBindGeodesicReadsInsideFromAField(t *testing.T) {
+func TestVoxelBinderReadsInsideFromAField(t *testing.T) {
 	box := primitives.Cube{Width: 0.4, Height: 0.4, Depth: 2, Dimensions: 8}.Welded()
 	skeleton := chain(t, "limb", vector3.New(0., 0., -0.9), vector3.New(0., 0., 0.), vector3.New(0., 0., 0.9))
 	inside := func(p vector3.Float64) float64 {
-		return math.Max(math.Abs(p.X())-0.2, math.Max(math.Abs(p.Y())-0.2, math.Abs(p.Z())-1))
+		return p.Abs().Sub(vector3.New(0.2, 0.2, 1.)).MaxComponent()
 	}
 
-	fromMesh, err := rig.GeodesicBinder{VoxelSize: 0.05, MaxInfluences: 4}.Bind(box, skeleton)
+	fromMesh, err := rig.VoxelBinder{VoxelSize: 0.05, MaxInfluences: 4}.Bind(box, skeleton)
 	require.NoError(t, err)
-	fromField, err := rig.GeodesicBinder{VoxelSize: 0.05, MaxInfluences: 4, Inside: inside}.Bind(box, skeleton)
+	fromField, err := rig.VoxelBinder{VoxelSize: 0.05, MaxInfluences: 4, Inside: inside}.Bind(box, skeleton)
 	require.NoError(t, err)
 
 	for v := range box.AttributeLength() {
@@ -270,10 +318,10 @@ func TestBindGeodesicReadsInsideFromAField(t *testing.T) {
 	}
 }
 
-func TestBindGeodesicRefusesAGridTooLargeToHold(t *testing.T) {
+func TestVoxelBinderRefusesAGridTooLargeToHold(t *testing.T) {
 	box := primitives.Cube{Width: 10, Height: 10, Depth: 10}.Welded()
 	skeleton := chain(t, "limb", vector3.New(0., 0., -1.), vector3.New(0., 0., 1.))
-	_, err := rig.GeodesicBinder{VoxelSize: 0.001, MaxInfluences: 4}.Bind(box, skeleton)
+	_, err := rig.VoxelBinder{VoxelSize: 0.001, MaxInfluences: 4}.Bind(box, skeleton)
 	assert.ErrorContains(t, err, "voxels")
 }
 
@@ -311,10 +359,10 @@ func TestValidateSkinRejectsAJointTheSkeletonLacks(t *testing.T) {
 }
 
 func TestPoseTurnsVerticesWithTheirJointAndItsParents(t *testing.T) {
-	clip := rig.Clip{Name: "bend", Duration: 1}
+	clip := rig.Clip{Name: "bend", Duration: 2}
 	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.), vector3.New(0., 0., 2.))
 	quarter := []quaternion.Quaternion{quaternion.Identity(), quaternion.FromTheta(math.Pi/2, vector3.Up[float64]())}
-	limb.Motion = []rig.Track{{Clip: clip, Rotations: quarter}}
+	limb.Motion = []rig.Track{{Clip: clip, Rotations: animation.UniformFrames(quarter, 2)}}
 
 	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
 		modeling.PositionAttribute: {vector3.New(0., 0., 0.5), vector3.New(0., 0., 1.5)},
@@ -331,6 +379,20 @@ func TestPoseTurnsVerticesWithTheirJointAndItsParents(t *testing.T) {
 	local := limb.Rest.Rotation().Rotate(quaternion.FromTheta(math.Pi/2, vector3.Up[float64]()).Rotate(vector3.Forward[float64]()))
 	assert.InDelta(t, 0, positions.At(0).Distance(local.Scale(0.5)), 1e-9)
 	assert.InDelta(t, 0, positions.At(1).Distance(local.Scale(1.5)), 1e-9, "the child joint follows its parent")
+}
+
+func TestPoseMeshNodeLeavesTheMeshAtRestWithoutAClip(t *testing.T) {
+	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.))
+	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
+		modeling.PositionAttribute: {vector3.New(0., 0., 0.5)},
+	}, nil, nil)
+
+	node := nodetest.NewNode(rig.PoseMeshNode{
+		Mesh:     nodetest.NewPortValue(rig.Skin{{{Joint: 0, Weight: 1}}}.Write(mesh, 4)),
+		Skeleton: nodetest.NewPortValue(limb),
+	})
+	out := nodes.GetNodeOutputPort[modeling.Mesh](node, "Out").Value()
+	assert.Equal(t, vector3.New(0., 0., 0.5), out.Float3Attribute(modeling.PositionAttribute).At(0))
 }
 
 func TestBindPartsGivesEachSurfaceToItsOwnChain(t *testing.T) {

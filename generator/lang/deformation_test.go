@@ -10,6 +10,7 @@ import (
 
 	"github.com/EliCDavis/polyform/formats/gltf"
 	"github.com/EliCDavis/polyform/generator/lang"
+	_ "github.com/EliCDavis/polyform/modeling/motion"
 	"github.com/EliCDavis/polyform/nodes"
 	"github.com/stretchr/testify/require"
 )
@@ -101,12 +102,12 @@ func testDeformation(t *testing.T, uniform bool) {
 
 func TestLayerAndTransferPF(t *testing.T) {
 	instance, warnings, err := lang.Build(`root := rig.JointChain(Name: "arm", Frames: [trs.New(Position: (0,0,0)),trs.New(Position: (0,1,0))])
-base := animation.Clip(Name: "rest", Duration: 2.0)
-turn := animation.Clip(Name: "turn", Duration: 1.0)
-combo := animation.Clip(Name: "composed", Duration: 2.0)
-still := animation.AnimateChain(Chain: root, Clip: base.Clip, Angles: [0.0,0.0], Axis: (0,0,1))
-active := animation.AnimateChain(Chain: still, Clip: turn.Clip, Angles: [0.0,0.25,0.0], Axis: (1,0,0))
-skeleton := animation.LayerClip(Skeleton: active, Base: base.Clip, Overlay: turn.Clip, Result: combo.Clip, Layer: animation.Layer(Repeat: true), Joints: ["arm.0"], Samples: 17)
+base := rig.Clip(Name: "rest", Duration: 2.0)
+turn := rig.Clip(Name: "turn", Duration: 1.0)
+combo := rig.Clip(Name: "composed", Duration: 2.0)
+still := motion.Bend(Chain: root, Clip: base, Angle: animation.UniformCurve(Values: [0.0,0.0], Duration: 2.0), Axis: (0,0,1))
+active := motion.Bend(Chain: still, Clip: turn, Angle: animation.UniformCurve(Values: [0.0,0.25,0.0]), Axis: (1,0,0))
+skeleton := rig.LayerClip(Skeleton: active, Base: base, Overlay: turn, Result: combo,Layer: animation.Layer(Repeat: true), Joints: ["arm.0"], Samples: 17)
 body := primitives.UvSphere(Radius: 1, Columns: 12, Rows: 8)
 part := rig.SkinPart(Field: sdf.Sphere(Radius: 1), Chain: skeleton)
 skin := rig.BindSkinParts(Mesh: body, Skeleton: skeleton, Parts: [part])

@@ -108,16 +108,12 @@ func (m *PolyformModel) MorphChannel(target morph.Target, curve animation.Curve)
 	if err != nil {
 		return PolyformAnimationChannel{}, err
 	}
-	times := make([]float64, len(curve))
-	weights := make(MorphWeightData, len(curve))
-	for i, k := range curve {
-		times[i], weights[i] = k.Time(), k.Val()
-	}
+	frames := animation.Frames[float64](curve)
 	c := PolyformAnimationChannel{
 		Target:     m,
 		TargetPath: AnimationChannelTargetPath_WEIGHTS,
 		Morph:      index,
-		Sampler:    PolyformAnimationSampler{Times: times, Data: weights, Interpolation: AnimationSamplerInterpolation_LINEAR},
+		Sampler:    PolyformAnimationSampler{Times: frames.Times(), Data: MorphWeightData(frames.Values()), Interpolation: AnimationSamplerInterpolation_LINEAR},
 	}
 	return c, c.validateMorph()
 }

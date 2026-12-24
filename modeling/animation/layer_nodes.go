@@ -24,8 +24,8 @@ func (n LayerNode) Out(out *nodes.StructOutput[Layer]) {
 }
 
 type LayerRotationNode struct {
-	Base     nodes.Output[[]Frame[quaternion.Quaternion]]
-	Overlay  nodes.Output[[]Frame[quaternion.Quaternion]]
+	Base     nodes.Output[Frames[quaternion.Quaternion]]
+	Overlay  nodes.Output[Frames[quaternion.Quaternion]]
 	Layer    nodes.Output[Layer]
 	Duration nodes.Output[float64]
 	Samples  nodes.Output[int] `default:"33"`
@@ -35,7 +35,7 @@ func (LayerRotationNode) Description() string {
 	return "Plays one rotation track over another, additive layers measuring from the overlay's first key."
 }
 
-func (n LayerRotationNode) Out(out *nodes.StructOutput[[]Frame[quaternion.Quaternion]]) {
+func (n LayerRotationNode) Out(out *nodes.StructOutput[Frames[quaternion.Quaternion]]) {
 	if n.Base == nil || n.Overlay == nil || n.Duration == nil {
 		return
 	}

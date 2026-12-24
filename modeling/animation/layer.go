@@ -5,6 +5,8 @@ import (
 	"math"
 
 	"github.com/EliCDavis/polyform/math/quaternion"
+	"github.com/EliCDavis/polyform/math/trs"
+	"github.com/EliCDavis/vector/vector3"
 )
 
 type Layer struct {
@@ -44,9 +46,25 @@ func (l Layer) Rotation(base, overlay, reference quaternion.Quaternion, weight f
 	if !l.Additive {
 		return base.Slerp(overlay, weight)
 	}
-	inverse := quaternion.New(reference.Dir().Scale(-1), reference.W())
+	inverse := quaternion.New(reference.Dir().Flip(), reference.W())
 	delta := inverse.Multiply(overlay)
 	return base.Multiply(quaternion.Identity().Slerp(delta, weight)).Normalize()
+}
+
+func (l Layer) Transform(base, overlay trs.TRS, weight float64) trs.TRS {
+	rotation := l.Rotation(base.Rotation(), overlay.Rotation(), quaternion.Identity(), weight)
+	if !l.Additive {
+		return trs.New(
+			vector3.Lerp(base.Position(), overlay.Position(), weight),
+			rotation,
+			vector3.Lerp(base.Scale(), overlay.Scale(), weight),
+		)
+	}
+	return trs.New(
+		base.Position().Add(overlay.Position().Scale(weight)),
+		rotation,
+		base.Scale().MultByVector(vector3.Lerp(vector3.One[float64](), overlay.Scale(), weight)),
+	)
 }
 
 func (l Layer) RotationFrames(base, overlay Frames[quaternion.Quaternion], duration float64, samples int) (Frames[quaternion.Quaternion], error) {

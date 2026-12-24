@@ -225,7 +225,7 @@ func FromMatrix(k mat.Matrix4x4) Quaternion {
 func (q Quaternion) Slerp(o Quaternion, t float64) Quaternion {
 	dot := q.Dot(o)
 	if dot < 0 {
-		o = New(o.Dir().Scale(-1), -o.W())
+		o = New(o.Dir().Flip(), -o.W())
 		dot = -dot
 	}
 	x, y := 1-t, t

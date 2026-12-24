@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/EliCDavis/iter"
+	"github.com/EliCDavis/polyform/math/geometry"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/vector/vector2"
 	"github.com/EliCDavis/vector/vector3"
@@ -12,8 +13,8 @@ import (
 )
 
 type Sample struct {
-	Vertices [3]int
-	Weights  [3]float64
+	Vertices vector3.Int
+	Weights  vector3.Float64
 	Offset   vector3.Float64 // in the ordered triangle's orthonormal frame
 }
 
@@ -92,38 +93,34 @@ func Bind(source modeling.Mesh, points []vector3.Float64, maxDistance float64) (
 		if tri < 0 || math.IsNaN(d.LengthSquared()) || maxDistance > 0 && d.Length() > maxDistance {
 			return Binding{}, fmt.Errorf("point %d has no valid surface within distance", i)
 		}
-		ids := [3]int(b.indices[3*tri : 3*tri+3])
-		a := p.At(ids[0])
-		u, v := p.At(ids[1]).Sub(a), p.At(ids[2]).Sub(a)
-		f, err := basis(u, v)
+		ids := vector3.FromArray(b.indices[3*tri:])
+		corners := geometry.Triangle{p.At(ids.X()), p.At(ids.Y()), p.At(ids.Z())}
+		f, err := basis(corners[1].Sub(corners[0]), corners[2].Sub(corners[0]))
 		if err != nil {
 			return Binding{}, fmt.Errorf("point %d: %w", i, err)
 		}
-		w := hit.Sub(a)
-		c := max(0., min(1., w.Dot(f.y)/v.Dot(f.y)))
-		h := max(0., min(1.-c, w.Sub(v.Scale(c)).Dot(f.x)/u.Length()))
 		b.samples[i] = Sample{
 			Vertices: ids,
-			Weights:  [3]float64{1 - c - h, h, c},
+			Weights:  corners.Barycentric(hit),
 			Offset:   vector3.New(d.Dot(f.x), d.Dot(f.y), d.Dot(f.z)),
 		}
 	}
 	return b, nil
 }
 
-func Interpolate[T any](b Binding, m modeling.Mesh, get func(int) T, mix func([3]T, [3]float64) T) ([]T, error) {
+func Interpolate[T any](b Binding, m modeling.Mesh, get func(int) T, mix func([3]T, vector3.Float64) T) ([]T, error) {
 	if err := b.Validate(m); err != nil {
 		return nil, err
 	}
 	out := make([]T, b.Len())
 	for i, s := range b.samples {
 		v := s.Vertices
-		out[i] = mix([3]T{get(v[0]), get(v[1]), get(v[2])}, s.Weights)
+		out[i] = mix([3]T{get(v.X()), get(v.Y()), get(v.Z())}, s.Weights)
 	}
 	return out, nil
 }
 
-func sampleAttribute[T any](b Binding, m modeling.Mesh, key string, has func(modeling.Mesh, string) bool, read func(modeling.Mesh, string) *iter.ArrayIterator[T], mix func([3]T, [3]float64) T) ([]T, error) {
+func sampleAttribute[T any](b Binding, m modeling.Mesh, key string, has func(modeling.Mesh, string) bool, read func(modeling.Mesh, string) *iter.ArrayIterator[T], mix func([3]T, vector3.Float64) T) ([]T, error) {
 	if !has(m, key) {
 		return nil, fmt.Errorf("mesh has no %q attribute of this size", key)
 	}
@@ -137,12 +134,12 @@ func sampleAttribute[T any](b Binding, m modeling.Mesh, key string, has func(mod
 func weightedSum[T interface {
 	Scale(float64) T
 	Add(T) T
-}](v [3]T, w [3]float64) T {
-	return v[0].Scale(w[0]).Add(v[1].Scale(w[1])).Add(v[2].Scale(w[2]))
+}](v [3]T, w vector3.Float64) T {
+	return v[0].Scale(w.X()).Add(v[1].Scale(w.Y())).Add(v[2].Scale(w.Z()))
 }
 
 func (b Binding) SampleAttribute1D(source modeling.Mesh, key string) ([]float64, error) {
-	return sampleAttribute(b, source, key, modeling.Mesh.HasFloat1Attribute, modeling.Mesh.Float1Attribute, func(v [3]float64, w [3]float64) float64 { return v[0]*w[0] + v[1]*w[1] + v[2]*w[2] })
+	return sampleAttribute(b, source, key, modeling.Mesh.HasFloat1Attribute, modeling.Mesh.Float1Attribute, func(v [3]float64, w vector3.Float64) float64 { return vector3.FromArray(v[:]).Dot(w) })
 }
 
 func (b Binding) SampleAttribute2D(source modeling.Mesh, key string) ([]vector2.Float64, error) {
@@ -165,13 +162,13 @@ func (b Binding) Evaluate(m modeling.Mesh) ([]vector3.Float64, error) {
 	out := make([]vector3.Float64, b.Len())
 	for i, s := range b.samples {
 		v, w, d := s.Vertices, s.Weights, s.Offset
-		a := p.At(v[0])
-		u, r := p.At(v[1]).Sub(a), p.At(v[2]).Sub(a)
+		a := p.At(v.X())
+		u, r := p.At(v.Y()).Sub(a), p.At(v.Z()).Sub(a)
 		f, err := basis(u, r)
 		if err != nil {
 			return nil, fmt.Errorf("point %d: %w", i, err)
 		}
-		out[i] = a.Add(u.Scale(w[1])).Add(r.Scale(w[2])).Add(f.x.Scale(d.X())).Add(f.y.Scale(d.Y())).Add(f.z.Scale(d.Z()))
+		out[i] = a.Add(u.Scale(w.Y())).Add(r.Scale(w.Z())).Add(f.x.Scale(d.X())).Add(f.y.Scale(d.Y())).Add(f.z.Scale(d.Z()))
 	}
 	return out, nil
 }

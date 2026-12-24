@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"math"
 	"runtime"
-	"sort"
 	"sync"
 
 	"github.com/EliCDavis/polyform/math/geometry"
 	"github.com/EliCDavis/polyform/math/sample"
+	"github.com/EliCDavis/polyform/math/scalar"
+	"github.com/EliCDavis/polyform/math/sdf"
 	"github.com/EliCDavis/polyform/modeling"
 	"github.com/EliCDavis/vector/vector3"
 )
@@ -35,11 +36,16 @@ func (g solidGrid) contains(c vector3.Int) bool {
 	return c.X() >= 0 && c.Y() >= 0 && c.Z() >= 0 && c.X() < g.dims.X() && c.Y() < g.dims.Y() && c.Z() < g.dims.Z()
 }
 
-func (g solidGrid) center(x, y, z int) vector3.Float64 {
-	return g.min.Add(vector3.New(float64(x)+0.5, float64(y)+0.5, float64(z)+0.5).Scale(g.size))
+func (g solidGrid) at(index int) vector3.Int {
+	row := index / g.dims.X()
+	return vector3.New(index%g.dims.X(), row%g.dims.Y(), row/g.dims.Y())
 }
 
-func (g solidGrid) fillFromField(inside sample.Vec3ToFloat) {
+func (g solidGrid) center(c vector3.Int) vector3.Float64 {
+	return g.min.Add(c.ToFloat64().Add(vector3.Fill(0.5)).Scale(g.size))
+}
+
+func (g solidGrid) fill(inside sample.Vec3ToFloat) {
 	var wg sync.WaitGroup
 	for z := range g.dims.Z() {
 		wg.Add(1)
@@ -47,62 +53,15 @@ func (g solidGrid) fillFromField(inside sample.Vec3ToFloat) {
 			defer wg.Done()
 			for y := range g.dims.Y() {
 				for x := range g.dims.X() {
-					if inside(g.center(x, y, z)) <= 0 {
-						g.solid[g.index(vector3.New(x, y, z))] = true
+					cell := vector3.New(x, y, z)
+					if inside(g.center(cell)) <= 0 {
+						g.solid[g.index(cell)] = true
 					}
 				}
 			}
 		}()
 	}
 	wg.Wait()
-}
-
-func (g solidGrid) fillFromMesh(m modeling.Mesh) {
-	positions := m.Float3Attribute(modeling.PositionAttribute)
-	indices := m.Indices()
-	crossings := make([][]float64, g.dims.Y()*g.dims.Z())
-
-	// Offset keeps rays off the edges that triangles on a grid-aligned mesh share.
-	offset := g.size * 1.3e-4
-	column := func(v float64, origin float64) float64 { return (v-origin-offset)/g.size - 0.5 }
-
-	for t := 0; t+2 < indices.Len(); t += 3 {
-		a, b, c := positions.At(indices.At(t)), positions.At(indices.At(t+1)), positions.At(indices.At(t+2))
-		minY := int(math.Ceil(column(math.Min(a.Y(), math.Min(b.Y(), c.Y())), g.min.Y())))
-		maxY := int(math.Floor(column(math.Max(a.Y(), math.Max(b.Y(), c.Y())), g.min.Y())))
-		minZ := int(math.Ceil(column(math.Min(a.Z(), math.Min(b.Z(), c.Z())), g.min.Z())))
-		maxZ := int(math.Floor(column(math.Max(a.Z(), math.Max(b.Z(), c.Z())), g.min.Z())))
-
-		area := (b.Y()-a.Y())*(c.Z()-a.Z()) - (c.Y()-a.Y())*(b.Z()-a.Z())
-		if area == 0 {
-			continue
-		}
-		for z := max(minZ, 0); z <= min(maxZ, g.dims.Z()-1); z++ {
-			for y := max(minY, 0); y <= min(maxY, g.dims.Y()-1); y++ {
-				py := g.min.Y() + (float64(y)+0.5)*g.size + offset
-				pz := g.min.Z() + (float64(z)+0.5)*g.size + offset
-				wb := ((py-a.Y())*(c.Z()-a.Z()) - (c.Y()-a.Y())*(pz-a.Z())) / area
-				wc := ((b.Y()-a.Y())*(pz-a.Z()) - (py-a.Y())*(b.Z()-a.Z())) / area
-				if wb < 0 || wc < 0 || wb+wc > 1 {
-					continue
-				}
-				x := a.X() + wb*(b.X()-a.X()) + wc*(c.X()-a.X())
-				crossings[y+g.dims.Y()*z] = append(crossings[y+g.dims.Y()*z], x)
-			}
-		}
-	}
-
-	for col, xs := range crossings {
-		sort.Float64s(xs)
-		y, z := col%g.dims.Y(), col/g.dims.Y()
-		for i := 0; i+1 < len(xs); i += 2 {
-			first := int(math.Ceil((xs[i]-g.min.X())/g.size - 0.5))
-			last := int(math.Floor((xs[i+1]-g.min.X())/g.size - 0.5))
-			for x := max(first, 0); x <= min(last, g.dims.X()-1); x++ {
-				g.solid[g.index(vector3.New(x, y, z))] = true
-			}
-		}
-	}
 }
 
 func (g solidGrid) boneCells(bone geometry.Line3D) []int {
@@ -121,12 +80,12 @@ func (g solidGrid) boneCells(bone geometry.Line3D) []int {
 	return cells
 }
 
-func (g solidGrid) solver() *geodesicSolver {
+func (g solidGrid) solver() *voxelSolver {
 	distance := make([]float32, len(g.solid))
 	for i := range distance {
 		distance[i] = float32(math.Inf(1))
 	}
-	return &geodesicSolver{grid: g, distance: distance}
+	return &voxelSolver{grid: g, distance: distance}
 }
 
 type cellDistance struct {
@@ -174,14 +133,14 @@ func (q *cellQueue) pop() cellDistance {
 	return top
 }
 
-type geodesicSolver struct {
+type voxelSolver struct {
 	grid     solidGrid
 	distance []float32
 	touched  []int32
 	queue    cellQueue
 }
 
-func (s *geodesicSolver) solve(sources []int) {
+func (s *voxelSolver) solve(sources []int) {
 	inf := float32(math.Inf(1))
 	for _, cell := range s.touched {
 		s.distance[cell] = inf
@@ -197,30 +156,26 @@ func (s *geodesicSolver) solve(sources []int) {
 		}
 	}
 
-	dims := s.grid.dims
 	for len(s.queue) > 0 {
 		current := s.queue.pop()
 		if current.distance > s.distance[current.cell] {
 			continue
 		}
-		cell := int(current.cell)
-		x := cell % dims.X()
-		y := (cell / dims.X()) % dims.Y()
-		z := cell / (dims.X() * dims.Y())
+		cell := s.grid.at(int(current.cell))
 
 		for dz := -1; dz <= 1; dz++ {
 			for dy := -1; dy <= 1; dy++ {
 				for dx := -1; dx <= 1; dx++ {
-					next := vector3.New(x+dx, y+dy, z+dz)
-					if (dx == 0 && dy == 0 && dz == 0) || !s.grid.contains(next) {
+					offset := vector3.New(dx, dy, dz)
+					next := cell.Add(offset)
+					if next == cell || !s.grid.contains(next) {
 						continue
 					}
 					index := s.grid.index(next)
 					if !s.grid.solid[index] {
 						continue
 					}
-					step := float32(math.Sqrt(float64(dx*dx+dy*dy+dz*dz)) * s.grid.size)
-					distance := current.distance + step
+					distance := current.distance + float32(offset.Length()*s.grid.size)
 					if distance >= s.distance[index] {
 						continue
 					}
@@ -257,15 +212,15 @@ func (d jointDistances) influences(floor, power float64) Influences {
 	return influences
 }
 
-type GeodesicBinder struct {
+type VoxelBinder struct {
 	VoxelSize     float64
 	Stiffness     float64
 	Inside        sample.Vec3ToFloat
 	MaxInfluences int
 }
 
-func (p GeodesicBinder) Bind(m modeling.Mesh, skeleton Joint) (modeling.Mesh, error) {
-	if !m.HasFloat3Attribute(modeling.PositionAttribute) {
+func (p VoxelBinder) Bind(m modeling.Mesh, skeleton Joint) (modeling.Mesh, error) {
+	if !m.HasFloat3Attribute(modeling.PositionAttribute) || m.Float3Attribute(modeling.PositionAttribute).Len() == 0 {
 		return m, errors.New("mesh has no positions to bind")
 	}
 	if p.VoxelSize <= 0 {
@@ -276,31 +231,29 @@ func (p GeodesicBinder) Bind(m modeling.Mesh, skeleton Joint) (modeling.Mesh, er
 	deforms := skeleton.deforming()
 	positions := m.Float3Attribute(modeling.PositionAttribute)
 
-	low := vector3.Fill(math.Inf(1))
-	high := vector3.Fill(math.Inf(-1))
-	for v := range positions.Len() {
-		low = vector3.Min(low, positions.At(v))
-		high = vector3.Max(high, positions.At(v))
-	}
+	bounds := m.BoundingBox(modeling.PositionAttribute)
 	for _, joint := range joints {
 		bone := joint.Bone()
-		low = vector3.Min(low, vector3.Min(bone.GetStartPoint(), bone.GetEndPoint()))
-		high = vector3.Max(high, vector3.Max(bone.GetStartPoint(), bone.GetEndPoint()))
+		bounds.EncapsulatePoint(bone.GetStartPoint())
+		bounds.EncapsulatePoint(bone.GetEndPoint())
 	}
 
-	grid := solidGrid{min: low.Sub(vector3.Fill(p.VoxelSize)), size: p.VoxelSize}
-	grid.dims = high.Sub(grid.min).DivByConstant(p.VoxelSize).CeilToInt().Add(vector3.Fill(2))
+	grid := solidGrid{min: bounds.Min().Sub(vector3.Fill(p.VoxelSize)), size: p.VoxelSize}
+	grid.dims = bounds.Max().Sub(grid.min).DivByConstant(p.VoxelSize).CeilToInt().Add(vector3.Fill(2))
 	cells := float64(grid.dims.X()) * float64(grid.dims.Y()) * float64(grid.dims.Z())
 	if cells > maxVoxels {
 		return m, fmt.Errorf("voxel size %g needs %.0f voxels, more than the %d allowed", p.VoxelSize, cells, maxVoxels)
 	}
 	grid.solid = make([]bool, int(cells))
 
-	if p.Inside != nil {
-		grid.fillFromField(p.Inside)
-	} else {
-		grid.fillFromMesh(m)
+	inside := p.Inside
+	if inside == nil {
+		var err error
+		if inside, err = sdf.Mesh(m); err != nil {
+			return m, err
+		}
 	}
+	grid.fill(inside)
 
 	vertexCell := make([]int, positions.Len())
 	for v := range vertexCell {
@@ -346,7 +299,7 @@ func (p GeodesicBinder) Bind(m modeling.Mesh, skeleton Joint) (modeling.Mesh, er
 	close(next)
 	wg.Wait()
 
-	power := 2 + 14*math.Max(0, math.Min(1, p.Stiffness))
+	power := 2 + 14*scalar.Clamp(p.Stiffness, 0, 1)
 	skin := make(Skin, positions.Len())
 	for v := range skin {
 		var reached jointDistances

@@ -17,7 +17,7 @@ func TestBinding(t *testing.T) {
 	points := []vector3.Float64{v(.25, .5, .125)}
 	b, err := surface.Bind(base, points, .25)
 	require.NoError(t, err)
-	require.Equal(t, [3]float64{.25, .25, .5}, b.Sample(0).Weights)
+	require.Equal(t, v(.25, .25, .5), b.Sample(0).Weights)
 	rest, err := b.Evaluate(base)
 	require.NoError(t, err)
 	require.Equal(t, points, rest)

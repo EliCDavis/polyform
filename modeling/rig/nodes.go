@@ -2,9 +2,11 @@ package rig
 
 import (
 	"github.com/EliCDavis/polyform/generator/registry"
+	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/math/sample"
 	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling"
+	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/nodes"
 	"github.com/EliCDavis/polyform/refutil"
 	"github.com/EliCDavis/vector/vector3"
@@ -17,6 +19,10 @@ func init() {
 	refutil.RegisterType[nodes.Struct[AttachNode]](factory)
 	refutil.RegisterType[nodes.Struct[MirrorSkeletonNode]](factory)
 	refutil.RegisterType[nodes.Struct[SkeletonFramesNode]](factory)
+	refutil.RegisterType[nodes.Struct[ClipNode]](factory)
+	refutil.RegisterType[nodes.Struct[AddTrackNode]](factory)
+	refutil.RegisterType[nodes.Struct[LayerClipNode]](factory)
+	refutil.RegisterType[nodes.Struct[PoseMeshNode]](factory)
 	refutil.RegisterType[nodes.Struct[BindSkinNode]](factory)
 	refutil.RegisterType[nodes.Struct[SmoothSkinWeightsNode]](factory)
 	refutil.RegisterType[nodes.Struct[EditSkinNode]](factory)
@@ -136,6 +142,116 @@ func (n SkeletonFramesNode) Lengths(out *nodes.StructOutput[[]float64]) {
 	out.Set(nodes.GetOutputValue(out, n.Skeleton).Lengths())
 }
 
+type ClipNode struct {
+	Name     nodes.Output[string]  `default:"clip"`
+	Duration nodes.Output[float64] `description:"Seconds." default:"1"`
+}
+
+func (ClipNode) Description() string {
+	return "Names an animation and how long it lasts."
+}
+
+func (n ClipNode) Out(out *nodes.StructOutput[Clip]) {
+	out.Set(Clip{
+		Name:     nodes.GetOutputValue(out, n.Name),
+		Duration: nodes.GetOutputValue(out, n.Duration),
+	})
+}
+
+type AddTrackNode struct {
+	Chain        nodes.Output[Joint]
+	Clip         nodes.Output[Clip]
+	Translations nodes.Output[animation.Frames[vector3.Float64]]       `description:"Offsets from rest along the joint's own axes."`
+	Rotations    nodes.Output[animation.Frames[quaternion.Quaternion]] `description:"Turns from rest about the joint's own axes."`
+	Scales       nodes.Output[animation.Frames[vector3.Float64]]       `description:"Multiplies the rest scale."`
+}
+
+func (AddTrackNode) Description() string {
+	return "Keys a chain's first joint over a clip, carrying the rest of the chain with it."
+}
+
+func (AddTrackNode) Keywords() []string {
+	return []string{"keyframe", "root motion"}
+}
+
+func (n AddTrackNode) Out(out *nodes.StructOutput[Joint]) {
+	if n.Chain == nil {
+		out.CaptureError(nodes.NilInputError{Input: n.Chain})
+		return
+	}
+	chain := nodes.GetOutputValue(out, n.Chain)
+	if n.Clip == nil {
+		out.Set(chain)
+		return
+	}
+	animated, err := chain.AddTrack(Track{
+		Clip:         nodes.GetOutputValue(out, n.Clip),
+		Translations: nodes.TryGetOutputValue(out, n.Translations, nil),
+		Rotations:    nodes.TryGetOutputValue(out, n.Rotations, nil),
+		Scales:       nodes.TryGetOutputValue(out, n.Scales, nil),
+	})
+	out.CaptureError(err)
+	out.Set(animated)
+}
+
+type LayerClipNode struct {
+	Skeleton              nodes.Output[Joint]
+	Base, Overlay, Result nodes.Output[Clip]
+	Layer                 nodes.Output[animation.Layer]
+	Joints                nodes.Output[[]string] `description:"Names of the joints the overlay moves, all when empty."`
+	Samples               nodes.Output[int]      `default:"33"`
+}
+
+func (LayerClipNode) Description() string {
+	return "Adds a clip to a skeleton that plays one of its clips over another."
+}
+
+func (n LayerClipNode) Out(out *nodes.StructOutput[Joint]) {
+	if n.Skeleton == nil || n.Base == nil || n.Overlay == nil || n.Result == nil {
+		return
+	}
+	layered, err := nodes.GetOutputValue(out, n.Skeleton).LayerClip(
+		nodes.GetOutputValue(out, n.Base),
+		nodes.GetOutputValue(out, n.Overlay),
+		nodes.GetOutputValue(out, n.Result),
+		nodes.TryGetOutputValue(out, n.Layer, animation.Layer{}),
+		nodes.TryGetOutputValue(out, n.Joints, nil),
+		nodes.GetOutputValue(out, n.Samples),
+	)
+	out.CaptureError(err)
+	out.Set(layered)
+}
+
+type PoseMeshNode struct {
+	Mesh     nodes.Output[modeling.Mesh]
+	Skeleton nodes.Output[Joint]
+	Clip     nodes.Output[Clip]    `description:"The mesh stays at rest when unset."`
+	Phase    nodes.Output[float64] `description:"0 to 1 through the clip."`
+}
+
+func (PoseMeshNode) Description() string {
+	return "Moves a skinned mesh to where a clip puts its skeleton at one moment."
+}
+
+func (PoseMeshNode) Keywords() []string {
+	return []string{"deform", "skinning"}
+}
+
+func (n PoseMeshNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
+	mesh := nodes.TryGetOutputValue(out, n.Mesh, modeling.EmptyMesh(modeling.TriangleTopology))
+	if n.Mesh == nil || n.Skeleton == nil || n.Clip == nil {
+		out.Set(mesh)
+		return
+	}
+	posed, err := nodes.GetOutputValue(out, n.Skeleton).Pose(
+		mesh,
+		nodes.GetOutputValue(out, n.Clip),
+		nodes.GetOutputValue(out, n.Phase),
+	)
+	out.CaptureError(err)
+	out.Set(posed)
+}
+
 type BindSkinNode struct {
 	Mesh          nodes.Output[modeling.Mesh]
 	Skeleton      nodes.Output[Joint]
@@ -159,7 +275,7 @@ func (n BindSkinNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 		out.Set(mesh)
 		return
 	}
-	bound, err := GeodesicBinder{
+	bound, err := VoxelBinder{
 		VoxelSize:     nodes.GetOutputValue(out, n.VoxelSize),
 		Stiffness:     nodes.GetOutputValue(out, n.Stiffness),
 		Inside:        nodes.TryGetOutputValue(out, n.Inside, nil),

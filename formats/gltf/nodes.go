@@ -800,8 +800,8 @@ func (node AnimationNode) Out(out *nodes.StructOutput[PolyformAnimation]) {
 func validateChannelNode[T any](
 	out nodes.ExecutionRecorder,
 	Target nodes.Output[*PolyformModel],
-	Frames nodes.Output[[]animation.Frame[T]],
-) (*PolyformModel, []animation.Frame[T], error) {
+	Frames nodes.Output[animation.Frames[T]],
+) (*PolyformModel, animation.Frames[T], error) {
 	target := nodes.TryGetOutputValue(out, Target, nil)
 	if target == nil {
 		return nil, nil, nodes.NilInputError{Input: Target}
@@ -821,7 +821,7 @@ func validateChannelNode[T any](
 type TranslationAnimationChannelNode struct {
 	Target        nodes.Output[*PolyformModel]
 	Interpolation nodes.Output[AnimationSamplerInterpolation]
-	Frames        nodes.Output[[]animation.Frame[vector3.Float64]]
+	Frames        nodes.Output[animation.Frames[vector3.Float64]]
 }
 
 func (node TranslationAnimationChannelNode) Description() string {
@@ -872,7 +872,7 @@ func (node TranslationAnimationChannelNode) Out(out *nodes.StructOutput[Polyform
 type RotationAnimationChannelNode struct {
 	Target        nodes.Output[*PolyformModel]
 	Interpolation nodes.Output[AnimationSamplerInterpolation]
-	Frames        nodes.Output[[]animation.Frame[quaternion.Quaternion]]
+	Frames        nodes.Output[animation.Frames[quaternion.Quaternion]]
 }
 
 func (node RotationAnimationChannelNode) Description() string {
@@ -923,7 +923,7 @@ func (node RotationAnimationChannelNode) Out(out *nodes.StructOutput[PolyformAni
 type ScaleAnimationChannelNode struct {
 	Target        nodes.Output[*PolyformModel]
 	Interpolation nodes.Output[AnimationSamplerInterpolation]
-	Frames        nodes.Output[[]animation.Frame[vector3.Float64]]
+	Frames        nodes.Output[animation.Frames[vector3.Float64]]
 }
 
 func (node ScaleAnimationChannelNode) Description() string {

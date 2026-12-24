@@ -20,8 +20,8 @@ func TestSharedMeshAndIndependentMorphKeys(t *testing.T) {
 	b, err := morph.Between("out", m, m.Translate(v(0, 0, 1)))
 	require.NoError(t, err)
 	model := &PolyformModel{Mesh: &m, MorphTargets: []morph.Target{a, b}, MorphWeights: []float64{.6, .1}}
-	x := animation.UniformFrames([]float64{0, 1}, 1)
-	y := animation.UniformFrames([]float64{1, 0, 1}, 1)
+	x := animation.Curve(animation.UniformFrames([]float64{0, 1}, 1))
+	y := animation.Curve(animation.UniformFrames([]float64{1, 0, 1}, 1))
 	up, err := model.MorphChannel(a, x)
 	require.NoError(t, err)
 	out, err := model.MorphChannel(b, y)
@@ -58,7 +58,7 @@ func morphedTriangle(t *testing.T, names ...string) *PolyformModel {
 
 func TestUnanimatedMorphsHoldTheModelsWeights(t *testing.T) {
 	model := morphedTriangle(t, "smile", "blink", "jaw")
-	ramp := animation.UniformFrames([]float64{0, 1}, 1)
+	ramp := animation.Curve(animation.UniformFrames([]float64{0, 1}, 1))
 	for _, test := range []struct{ weights, want []float64 }{
 		{nil, []float64{0, 0, 0, 0, 1, 0}},
 		{[]float64{.2, .3, .4}, []float64{.2, 0, .4, .2, 1, .4}},
@@ -77,13 +77,13 @@ func TestMorphChannelFollowsTheTargetThroughRenameAndReorder(t *testing.T) {
 	blink := model.MorphTargets[1]
 	model.MorphTargets[0], model.MorphTargets[1] = model.MorphTargets[1], model.MorphTargets[0]
 	model.MorphTargets[0].Name = "renamed"
-	ch, err := model.MorphChannel(blink, animation.UniformFrames([]float64{0, 1}, 1))
+	ch, err := model.MorphChannel(blink, animation.Curve(animation.UniformFrames([]float64{0, 1}, 1)))
 	require.NoError(t, err)
 	require.Equal(t, 0, ch.Morph)
 }
 
 func TestMorphChannelRejectsUnknownAndRepeatedTargets(t *testing.T) {
-	ramp := animation.UniformFrames([]float64{0, 1}, 1)
+	ramp := animation.Curve(animation.UniformFrames([]float64{0, 1}, 1))
 	model := morphedTriangle(t, "smile")
 	twin := morphedTriangle(t, "smile")
 	_, err := model.MorphChannel(twin.MorphTargets[0], ramp)
@@ -95,7 +95,7 @@ func TestMorphChannelRejectsUnknownAndRepeatedTargets(t *testing.T) {
 }
 
 func TestOneClipMovesEachMorphOnce(t *testing.T) {
-	ramp := animation.UniformFrames([]float64{0, 1}, 1)
+	ramp := animation.Curve(animation.UniformFrames([]float64{0, 1}, 1))
 	model := morphedTriangle(t, "smile", "blink")
 	smile, err := model.MorphChannel(model.MorphTargets[0], ramp)
 	require.NoError(t, err)
@@ -118,7 +118,7 @@ func TestOneClipMovesEachMorphOnce(t *testing.T) {
 func TestSteppedMorphChannelsHoldBetweenKeys(t *testing.T) {
 	model := morphedTriangle(t, "smile", "blink")
 	step := func(i int, values ...float64) PolyformAnimationChannel {
-		ch, err := model.MorphChannel(model.MorphTargets[i], animation.UniformFrames(values, 1))
+		ch, err := model.MorphChannel(model.MorphTargets[i], animation.Curve(animation.UniformFrames(values, 1)))
 		require.NoError(t, err)
 		ch.Sampler.Interpolation = AnimationSamplerInterpolation_STEP
 		return ch
