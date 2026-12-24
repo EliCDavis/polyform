@@ -36,8 +36,6 @@ import (
 	"github.com/EliCDavis/polyform/generator/serialize"
 	_ "github.com/EliCDavis/polyform/generator/subgraph"
 
-	_ "github.com/EliCDavis/polyform/debug"
-
 	_ "github.com/EliCDavis/polyform/math"
 	_ "github.com/EliCDavis/polyform/math/constant"
 	_ "github.com/EliCDavis/polyform/math/geometry"
@@ -70,6 +68,7 @@ import (
 	_ "github.com/EliCDavis/polyform/modeling/voxelize"
 
 	_ "github.com/EliCDavis/polyform/nodes/arrays"
+	_ "github.com/EliCDavis/polyform/nodes/debug"
 	_ "github.com/EliCDavis/polyform/nodes/experimental"
 	_ "github.com/EliCDavis/polyform/nodes/logic"
 	_ "github.com/EliCDavis/polyform/nodes/opearations"
