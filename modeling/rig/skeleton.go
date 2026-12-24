@@ -4,12 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/EliCDavis/polyform/math/geometry"
 	"github.com/EliCDavis/polyform/math/mat"
 	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/math/trs"
+	"github.com/EliCDavis/polyform/modeling"
+	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/vector/vector3"
 )
 
@@ -21,6 +24,16 @@ type Clip struct {
 type Track struct {
 	Clip      Clip
 	Rotations []quaternion.Quaternion
+}
+
+func (t Track) At(phase float64) quaternion.Quaternion {
+	if len(t.Rotations) == 0 {
+		return quaternion.Identity()
+	}
+	at := math.Max(0, math.Min(1, phase)) * float64(len(t.Rotations)-1)
+	low := int(math.Floor(at))
+	high := min(low+1, len(t.Rotations)-1)
+	return t.Rotations[low].Slerp(t.Rotations[high], at-float64(low))
 }
 
 type Joint struct {
@@ -96,13 +109,35 @@ func (j Joint) Bone() geometry.Line3D {
 	return geometry.NewLine3D(start, start.Add(j.Rest.Rotation().Rotate(vector3.Forward[float64]()).Scale(j.Length)))
 }
 
-func (j Joint) Track(clip Clip) ([]quaternion.Quaternion, bool) {
-	for _, track := range j.Motion {
-		if track.Clip == clip {
-			return track.Rotations, true
+func (j Joint) boneDistance(p vector3.Float64) float64 {
+	bone := j.Bone()
+	return bone.AtTime(bone.ClosestTimeOnLine(p)).Distance(p)
+}
+
+func (j Joint) deforming() []bool {
+	joints, parents := j.Flatten()
+	deforms := make([]bool, len(joints))
+	for i, joint := range joints {
+		deforms[i] = true
+		if joint.Length != 0 || len(joint.Children) != 0 || parents[i] < 0 {
+			continue
+		}
+		parent := joints[parents[i]]
+		tip := parent.Bone().GetEndPoint()
+		if parent.Length > 0 && tip.Distance(joint.Rest.Position()) <= 1e-6*(1+parent.Length) {
+			deforms[i] = false
 		}
 	}
-	return nil, false
+	return deforms
+}
+
+func (j Joint) Track(clip Clip) (Track, bool) {
+	for _, track := range j.Motion {
+		if track.Clip == clip {
+			return track, true
+		}
+	}
+	return Track{}, false
 }
 
 func (j Joint) Clips() []Clip {
@@ -140,7 +175,8 @@ func (j Joint) Lengths() []float64 {
 	return lengths
 }
 
-func LocalMatrices(joints []Joint, parents []int) []mat.Matrix4x4 {
+func (j Joint) LocalMatrices() []mat.Matrix4x4 {
+	joints, parents := j.Flatten()
 	locals := make([]mat.Matrix4x4, len(joints))
 	for i, joint := range joints {
 		locals[i] = joint.Rest.Matrix()
@@ -149,6 +185,178 @@ func LocalMatrices(joints []Joint, parents []int) []mat.Matrix4x4 {
 		}
 	}
 	return locals
+}
+
+func (j Joint) PoseMatrices(clip Clip, phase float64) []mat.Matrix4x4 {
+	joints, parents := j.Flatten()
+	locals := j.LocalMatrices()
+	world := make([]mat.Matrix4x4, len(joints))
+	skin := make([]mat.Matrix4x4, len(joints))
+	for i, joint := range joints {
+		world[i] = locals[i]
+		if track, ok := joint.Track(clip); ok {
+			turn := trs.New(vector3.Zero[float64](), track.At(phase), vector3.One[float64]())
+			world[i] = world[i].Multiply(turn.Matrix())
+		}
+		if parents[i] >= 0 {
+			world[i] = world[parents[i]].Multiply(world[i])
+		}
+		skin[i] = world[i].Multiply(joint.Rest.Inverse())
+	}
+	return skin
+}
+
+func (j Joint) Pose(m modeling.Mesh, clip Clip, phase float64) (modeling.Mesh, error) {
+	matrices := j.PoseMatrices(clip, phase)
+	skin, err := ReadSkin(m)
+	if err == nil {
+		err = skin.Validate(len(matrices))
+	}
+	if err != nil {
+		return m, fmt.Errorf("can't pose mesh: %w", err)
+	}
+
+	posed := m.ModifyFloat3Attribute(modeling.PositionAttribute, func(v int, p vector3.Float64) vector3.Float64 {
+		out := vector3.Zero[float64]()
+		for _, influence := range skin[v] {
+			out = out.Add(matrices[influence.Joint].MulPosition(p).Scale(influence.Weight))
+		}
+		return out
+	})
+	if !m.HasFloat3Attribute(modeling.NormalAttribute) {
+		return posed, nil
+	}
+	return posed.ModifyFloat3Attribute(modeling.NormalAttribute, func(v int, n vector3.Float64) vector3.Float64 {
+		out := vector3.Zero[float64]()
+		for _, influence := range skin[v] {
+			matrix := matrices[influence.Joint]
+			turned := matrix.MulPosition(n).Sub(matrix.MulPosition(vector3.Zero[float64]()))
+			out = out.Add(turned.Scale(influence.Weight))
+		}
+		return out.Normalized()
+	}), nil
+}
+
+func (j Joint) AnimateChain(clip Clip, angles []float64, axis vector3.Float64, falloff float64) (Joint, error) {
+	if axis.Length() == 0 {
+		return j, errors.New("axis has no length")
+	}
+
+	bones := 0
+	for joint := j; ; joint = joint.Children[0] {
+		if _, taken := joint.Track(clip); taken {
+			return j, fmt.Errorf("joint %q is already animated in clip %q", joint.Name, clip.Name)
+		}
+		if bones > 0 && joint.Length == 0 && len(joint.Children) == 0 {
+			break
+		}
+		bones++
+		if len(joint.Children) == 0 {
+			break
+		}
+	}
+
+	falloff = math.Max(-1, math.Min(1, falloff))
+	return j.animateChain(clip, angles, axis, falloff, 0, bones), nil
+}
+
+func (j Joint) animateChain(clip Clip, angles []float64, axis vector3.Float64, falloff float64, bone, bones int) Joint {
+	if bone >= bones {
+		return j
+	}
+
+	share := 1.
+	if bones > 1 {
+		share = 1 + falloff*(2*float64(bone)/float64(bones-1)-1)
+	}
+	rotations := make([]quaternion.Quaternion, len(angles))
+	for i, angle := range angles {
+		rotations[i] = quaternion.FromTheta(angle*share/float64(bones), axis)
+	}
+
+	out := j
+	if share != 0 {
+		out.Motion = append(slices.Clone(j.Motion), Track{Clip: clip, Rotations: rotations})
+	}
+	if len(j.Children) > 0 {
+		out.Children = slices.Clone(j.Children)
+		out.Children[0] = j.Children[0].animateChain(clip, angles, axis, falloff, bone+1, bones)
+	}
+	return out
+}
+
+func (j Joint) LayerClip(base, overlay, dst Clip, layer animation.Layer, mask []string, count int) (Joint, error) {
+	if err := layer.Validate(); err != nil {
+		return Joint{}, err
+	}
+	for _, clip := range []Clip{base, overlay, dst} {
+		if clip.Name == "" || !(clip.Duration > 0) || math.IsInf(clip.Duration, 0) {
+			return Joint{}, fmt.Errorf("expected a named clip with positive finite duration, got %q (%g seconds)", clip.Name, clip.Duration)
+		}
+	}
+	if count < 2 {
+		return Joint{}, fmt.Errorf("expected at least two samples, got %d", count)
+	}
+	selected := make(map[string]bool, len(mask))
+	for _, name := range mask {
+		selected[name] = false
+	}
+	joints, _ := j.Flatten()
+	foundBase, foundOverlay := false, false
+	for _, joint := range joints {
+		if _, ok := selected[joint.Name]; ok {
+			selected[joint.Name] = true
+		}
+		for _, track := range joint.Motion {
+			if track.Clip.Name == dst.Name {
+				return Joint{}, fmt.Errorf("clip %q already exists", dst.Name)
+			}
+			if track.Clip == base {
+				foundBase = true
+			}
+			if track.Clip == overlay && (len(selected) == 0 || selected[joint.Name]) {
+				foundOverlay = true
+			}
+		}
+	}
+	for _, name := range mask {
+		if !selected[name] {
+			return Joint{}, fmt.Errorf("unknown joint %q in overlay mask", name)
+		}
+	}
+	if !foundBase {
+		return Joint{}, fmt.Errorf("no tracks for base clip %q (%g seconds)", base.Name, base.Duration)
+	}
+	if !foundOverlay {
+		return Joint{}, fmt.Errorf("no selected tracks for overlay clip %q (%g seconds)", overlay.Name, overlay.Duration)
+	}
+	var visit func(Joint) Joint
+	visit = func(joint Joint) Joint {
+		a, hasA := joint.Track(base)
+		b, hasB := joint.Track(overlay)
+		hasB = hasB && (len(selected) == 0 || selected[joint.Name])
+		if hasA || hasB {
+			rotations := make([]quaternion.Quaternion, count)
+			for i := range rotations {
+				t := dst.Duration * (float64(i) / float64(count-1))
+				r := a.At(t / base.Duration)
+				if hasB {
+					u, w := layer.At(t, overlay.Duration)
+					if w != 0 {
+						r = layer.Rotation(r, b.At(u/overlay.Duration), quaternion.Identity(), w)
+					}
+				}
+				rotations[i] = r
+			}
+			joint.Motion = append(slices.Clone(joint.Motion), Track{Clip: dst, Rotations: rotations})
+		}
+		joint.Children = slices.Clone(joint.Children)
+		for i, c := range joint.Children {
+			joint.Children[i] = visit(c)
+		}
+		return joint
+	}
+	return visit(j), nil
 }
 
 func (j Joint) withChildren(added map[int][]Joint, next *int) Joint {
@@ -163,8 +371,8 @@ func (j Joint) withChildren(added map[int][]Joint, next *int) Joint {
 	return out
 }
 
-func Attach(parent Joint, children ...Joint) (Joint, error) {
-	joints, _ := parent.Flatten()
+func (j Joint) Attach(children ...Joint) (Joint, error) {
+	joints, _ := j.Flatten()
 	added := make(map[int][]Joint)
 	for _, child := range children {
 		nearest := 0
@@ -179,7 +387,7 @@ func Attach(parent Joint, children ...Joint) (Joint, error) {
 		added[nearest] = append(added[nearest], child)
 	}
 	next := 0
-	out := parent.withChildren(added, &next)
+	out := j.withChildren(added, &next)
 
 	joints, _ = out.Flatten()
 	names := make(map[string]struct{}, len(joints))
@@ -192,11 +400,7 @@ func Attach(parent Joint, children ...Joint) (Joint, error) {
 	return out, nil
 }
 
-func reflect(v, normal vector3.Float64) vector3.Float64 {
-	return v.Sub(normal.Scale(2 * v.Dot(normal)))
-}
-
-func Mirror(j Joint, normal vector3.Float64, find, replace string) (Joint, error) {
+func (j Joint) Mirror(normal vector3.Float64, find, replace string) (Joint, error) {
 	if normal.Length() == 0 {
 		return Joint{}, errors.New("mirror normal has no length")
 	}
@@ -205,14 +409,14 @@ func Mirror(j Joint, normal vector3.Float64, find, replace string) (Joint, error
 
 func (j Joint) mirror(normal vector3.Float64, find, replace string) Joint {
 	rotation := j.Rest.Rotation()
-	up := reflect(rotation.Rotate(vector3.Up[float64]()), normal)
-	forward := reflect(rotation.Rotate(vector3.Forward[float64]()), normal)
+	up := rotation.Rotate(vector3.Up[float64]()).Reflect(normal)
+	forward := rotation.Rotate(vector3.Forward[float64]()).Reflect(normal)
 	right := up.Cross(forward)
 
 	out := Joint{
 		Name: j.Name,
 		Rest: trs.New(
-			reflect(j.Rest.Position(), normal),
+			j.Rest.Position().Reflect(normal),
 			quaternion.FromMatrix(mat.Matrix4x4{
 				X00: right.X(), X01: up.X(), X02: forward.X(),
 				X10: right.Y(), X11: up.Y(), X12: forward.Y(),

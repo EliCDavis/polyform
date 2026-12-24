@@ -8,7 +8,7 @@ import (
 	"sort"
 
 	"github.com/EliCDavis/polyform/modeling"
-	"github.com/EliCDavis/vector/vector3"
+	"github.com/EliCDavis/polyform/modeling/surface"
 	"github.com/EliCDavis/vector/vector4"
 )
 
@@ -19,37 +19,24 @@ type Influence struct {
 	Weight float64
 }
 
-func addInfluence(row []Influence, joint int, weight float64) []Influence {
-	for i := range row {
-		if row[i].Joint == joint {
-			row[i].Weight += weight
-			return row
+type Influences []Influence
+
+func (in Influences) add(joint int, weight float64) Influences {
+	for i := range in {
+		if in[i].Joint == joint {
+			in[i].Weight += weight
+			return in
 		}
 	}
-	return append(row, Influence{Joint: joint, Weight: weight})
+	return append(in, Influence{Joint: joint, Weight: weight})
 }
 
-// Flat-shaded meshes and UV seams repeat a position, and those vertices must keep equal weights.
-func firstAtPosition(m modeling.Mesh) []int {
-	positions := m.Float3Attribute(modeling.PositionAttribute)
-	first := make([]int, positions.Len())
-	seen := make(map[vector3.Float64]int)
-	for v := range first {
-		p := positions.At(v)
-		if _, ok := seen[p]; !ok {
-			seen[p] = v
-		}
-		first[v] = seen[p]
-	}
-	return first
-}
-
-func limit(influences []Influence, max int) []Influence {
+func (in Influences) limit(max int) Influences {
 	max = min(MaxInfluences, max)
 	if max < 1 {
 		max = 1
 	}
-	kept := slices.Clone(influences)
+	kept := slices.Clone(in)
 	sort.SliceStable(kept, func(a, b int) bool { return kept[a].Weight > kept[b].Weight })
 	if len(kept) > max {
 		kept = kept[:max]
@@ -68,12 +55,38 @@ func limit(influences []Influence, max int) []Influence {
 	return kept
 }
 
-func WriteSkin(m modeling.Mesh, influences [][]Influence, max int) modeling.Mesh {
-	joints := make([]vector4.Float64, len(influences))
-	weights := make([]vector4.Float64, len(influences))
-	for v, vertex := range influences {
+type Skin []Influences
+
+func ReadSkin(m modeling.Mesh) (Skin, error) {
+	if !m.HasFloat4Attribute(modeling.JointAttribute) || !m.HasFloat4Attribute(modeling.WeightAttribute) {
+		return nil, errors.New("mesh has no skin weights")
+	}
+	joints := m.Float4Attribute(modeling.JointAttribute)
+	weights := m.Float4Attribute(modeling.WeightAttribute)
+	if joints.Len() != weights.Len() || m.HasFloat3Attribute(modeling.PositionAttribute) && joints.Len() != m.Float3Attribute(modeling.PositionAttribute).Len() {
+		return nil, fmt.Errorf("skin attribute lengths do not match vertex count")
+	}
+	skin := make(Skin, joints.Len())
+	for v := range skin {
+		joint := joints.At(v)
+		weight := weights.At(v)
+		j := [4]float64{joint.X(), joint.Y(), joint.Z(), joint.W()}
+		w := [4]float64{weight.X(), weight.Y(), weight.Z(), weight.W()}
+		for i := range j {
+			if w[i] > 0 {
+				skin[v] = append(skin[v], Influence{Joint: int(j[i]), Weight: w[i]})
+			}
+		}
+	}
+	return skin, nil
+}
+
+func (s Skin) Write(m modeling.Mesh, max int) modeling.Mesh {
+	joints := make([]vector4.Float64, len(s))
+	weights := make([]vector4.Float64, len(s))
+	for v, vertex := range s {
 		var joint, weight [4]float64
-		kept := limit(vertex, max)
+		kept := vertex.limit(max)
 		if len(kept) == 0 {
 			weight[0] = 1
 		}
@@ -89,36 +102,8 @@ func WriteSkin(m modeling.Mesh, influences [][]Influence, max int) modeling.Mesh
 		SetFloat4Attribute(modeling.WeightAttribute, weights)
 }
 
-func ReadSkin(m modeling.Mesh) ([][]Influence, error) {
-	if !m.HasFloat4Attribute(modeling.JointAttribute) || !m.HasFloat4Attribute(modeling.WeightAttribute) {
-		return nil, errors.New("mesh has no skin weights")
-	}
-	joints := m.Float4Attribute(modeling.JointAttribute)
-	weights := m.Float4Attribute(modeling.WeightAttribute)
-	if joints.Len() != weights.Len() || m.HasFloat3Attribute(modeling.PositionAttribute) && joints.Len() != m.Float3Attribute(modeling.PositionAttribute).Len() {
-		return nil, fmt.Errorf("skin attribute lengths do not match vertex count")
-	}
-	influences := make([][]Influence, joints.Len())
-	for v := range influences {
-		joint := joints.At(v)
-		weight := weights.At(v)
-		j := [4]float64{joint.X(), joint.Y(), joint.Z(), joint.W()}
-		w := [4]float64{weight.X(), weight.Y(), weight.Z(), weight.W()}
-		for i := range j {
-			if w[i] > 0 {
-				influences[v] = append(influences[v], Influence{Joint: int(j[i]), Weight: w[i]})
-			}
-		}
-	}
-	return influences, nil
-}
-
-func ValidateSkin(m modeling.Mesh, jointCount int) error {
-	influences, err := ReadSkin(m)
-	if err != nil {
-		return err
-	}
-	for v, vertex := range influences {
+func (s Skin) Validate(jointCount int) error {
+	for v, vertex := range s {
 		total := 0.
 		for i, influence := range vertex {
 			if influence.Joint < 0 || influence.Joint >= jointCount {
@@ -138,19 +123,19 @@ func ValidateSkin(m modeling.Mesh, jointCount int) error {
 	return nil
 }
 
-func SmoothSkin(m modeling.Mesh, iterations int, amount float64) (modeling.Mesh, error) {
-	influences, err := ReadSkin(m)
-	if err != nil {
-		return m, err
-	}
+func (s Skin) Smooth(m modeling.Mesh, iterations int, amount float64) (Skin, error) {
 	if m.Topology() != modeling.TriangleTopology {
-		return m, errors.New("smoothing skin weights needs a triangle mesh")
+		return s, errors.New("smoothing skin weights needs a triangle mesh")
 	}
 	amount = math.Max(0, math.Min(1, amount))
 
-	groupOf := firstAtPosition(m)
+	// Flat-shaded meshes and UV seams repeat a position, and those vertices must keep equal weights.
+	groupOf := m.FirstVertexAtPosition()
+	if len(groupOf) != len(s) {
+		return s, fmt.Errorf("skin has %d vertices, but the mesh has %d", len(s), len(groupOf))
+	}
 	weights := make([]map[int]float64, len(groupOf))
-	for v, vertex := range influences {
+	for v, vertex := range s {
 		if weights[groupOf[v]] != nil {
 			continue
 		}
@@ -195,13 +180,41 @@ func SmoothSkin(m modeling.Mesh, iterations int, amount float64) (modeling.Mesh,
 		weights = next
 	}
 
-	for v := range influences {
+	smoothed := make(Skin, len(s))
+	for v := range smoothed {
 		group := weights[groupOf[v]]
-		influences[v] = influences[v][:0]
+		row := make(Influences, 0, len(group))
 		for joint, weight := range group {
-			influences[v] = append(influences[v], Influence{Joint: joint, Weight: weight})
+			row = append(row, Influence{Joint: joint, Weight: weight})
 		}
-		sort.Slice(influences[v], func(a, b int) bool { return influences[v][a].Joint < influences[v][b].Joint })
+		sort.Slice(row, func(a, b int) bool { return row[a].Joint < row[b].Joint })
+		smoothed[v] = row
 	}
-	return WriteSkin(m, influences, MaxInfluences), nil
+	return smoothed, nil
+}
+
+func (s Skin) Transfer(source, destination modeling.Mesh, b surface.Binding) (modeling.Mesh, error) {
+	if !destination.HasFloat3Attribute(modeling.PositionAttribute) || destination.Float3Attribute(modeling.PositionAttribute).Len() != b.Len() {
+		return modeling.Mesh{}, fmt.Errorf("expected %d destination vertices", b.Len())
+	}
+	rows, err := surface.Interpolate(b, source, func(i int) Influences { return s[i] }, func(rows [3]Influences, w [3]float64) Influences {
+		var result Influences
+		for i, row := range rows {
+			for _, inf := range row {
+				if weight := inf.Weight * w[i]; weight > 0 {
+					result = result.add(inf.Joint, weight)
+				}
+			}
+		}
+		return result
+	})
+	if err != nil {
+		return modeling.Mesh{}, err
+	}
+	for i, row := range rows {
+		if len(row) == 0 {
+			return modeling.Mesh{}, fmt.Errorf("no skin influences for destination vertex %d", i)
+		}
+	}
+	return Skin(rows).Write(destination, MaxInfluences), nil
 }

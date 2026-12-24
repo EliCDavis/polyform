@@ -482,7 +482,7 @@ func rgbToFloatArr(c color.Color) [3]float64 {
 }
 
 func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) error {
-	channels, err := mergeMorphChannels(animation.Channels)
+	channels, err := animation.mergeMorphChannels()
 	if err != nil {
 		return fmt.Errorf("animation %q: %w", animation.Name, err)
 	}
@@ -775,6 +775,35 @@ func (w *Writer) getOrAddMeshIndex(model *PolyformModel) (meshIndex int, err err
 	return meshIndex, nil
 }
 
+func (w *Writer) writeMorphs(m *PolyformModel) ([]map[string]GltfId, Extra, error) {
+	if len(m.MorphWeights) > 0 && len(m.MorphWeights) != len(m.MorphTargets) {
+		return nil, nil, fmt.Errorf("model %q: wrong number of default morph weights", m.Name)
+	}
+	if len(m.MorphTargets) == 0 {
+		return nil, nil, nil
+	}
+	var targets []map[string]GltfId
+	var names []string
+	if err := MorphWeightData(m.MorphWeights).validate(); err != nil {
+		return nil, nil, fmt.Errorf("model %q defaults: %w", m.Name, err)
+	}
+	for _, t := range m.MorphTargets {
+		if err := t.Validate(*m.Mesh); err != nil {
+			return nil, nil, err
+		}
+		attrs := map[string]GltfId{"POSITION": w.WriteVector3(AccessorComponentType_FLOAT, iter.Array(t.Positions), ARRAY_BUFFER)}
+		if t.Normals != nil {
+			if !m.Mesh.HasFloat3Attribute(modeling.NormalAttribute) {
+				return nil, nil, fmt.Errorf("missing base normals")
+			}
+			attrs["NORMAL"] = w.WriteVector3(AccessorComponentType_FLOAT, iter.Array(t.Normals), ARRAY_BUFFER)
+		}
+		targets = append(targets, attrs)
+		names = append(names, t.Name)
+	}
+	return targets, Extra{"targetNames": names}, nil
+}
+
 func canCollapseChildIntoParentAsInstance(parent, child *PolyformModel) bool {
 	return len(child.MorphWeights) == 0 && len(child.MorphTargets) == 0 && len(parent.MorphTargets) == 0 && len(child.Children) == 0 && child.Mesh == parent.Mesh && child.Material == parent.Material && child.Skeleton == nil
 }
@@ -996,7 +1025,11 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 	}
 
 	if model.Skeleton != nil && node.Mesh != nil {
-		if err := rig.ValidateSkin(*model.Mesh, model.Skeleton.Count()); err != nil {
+		weights, err := rig.ReadSkin(*model.Mesh)
+		if err == nil {
+			err = weights.Validate(model.Skeleton.Count())
+		}
+		if err != nil {
 			return nil, fmt.Errorf("model %q: %w", model.Name, err)
 		}
 		skin, root, err := w.addSkin(*model.Skeleton)
@@ -1218,7 +1251,7 @@ func (w *Writer) AddMaterial(mat *PolyformMaterial) (*int, error) {
 
 func (w *Writer) addSkin(skeleton rig.Joint) (skin GltfId, root GltfId, err error) {
 	joints, parents := skeleton.Flatten()
-	locals := rig.LocalMatrices(joints, parents)
+	locals := skeleton.LocalMatrices()
 	root = len(w.nodes)
 	jointNodes := make([]GltfId, len(joints))
 	localRotations := make([]quaternion.Quaternion, len(joints))
@@ -1284,7 +1317,8 @@ func (w *Writer) addSkin(skeleton rig.Joint) (skin GltfId, root GltfId, err erro
 			animation = w.animations[index]
 		}
 		for i, joint := range joints {
-			rotations, _ := joint.Track(clip)
+			track, _ := joint.Track(clip)
+			rotations := track.Rotations
 			if len(rotations) == 0 {
 				continue
 			}

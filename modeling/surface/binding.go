@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/EliCDavis/iter"
 	"github.com/EliCDavis/polyform/modeling"
+	"github.com/EliCDavis/vector/vector2"
 	"github.com/EliCDavis/vector/vector3"
+	"github.com/EliCDavis/vector/vector4"
 )
 
 type Sample struct {
@@ -51,21 +54,18 @@ func BindMesh(surface, attachment modeling.Mesh, maxDistance float64) (Binding, 
 	if !attachment.HasFloat3Attribute(modeling.PositionAttribute) {
 		return Binding{}, fmt.Errorf("missing attachment positions")
 	}
-	p := attachment.Float3Attribute(modeling.PositionAttribute)
-	return bind(surface, p.Len(), p.At, maxDistance)
+	points := make([]vector3.Float64, attachment.Float3Attribute(modeling.PositionAttribute).Len())
+	attachment.ScanFloat3Attribute(modeling.PositionAttribute, func(i int, p vector3.Float64) { points[i] = p })
+	return Bind(surface, points, maxDistance)
 }
 
-func Bind(surface modeling.Mesh, points []vector3.Float64, maxDistance float64) (Binding, error) {
-	return bind(surface, len(points), func(i int) vector3.Float64 { return points[i] }, maxDistance)
-}
-
-func bind(source modeling.Mesh, count int, point func(int) vector3.Float64, maxDistance float64) (Binding, error) {
+func Bind(source modeling.Mesh, points []vector3.Float64, maxDistance float64) (Binding, error) {
 	if source.Topology() != modeling.TriangleTopology || !source.HasFloat3Attribute(modeling.PositionAttribute) || source.PrimitiveCount() == 0 || maxDistance < 0 || math.IsNaN(maxDistance) {
 		return Binding{}, fmt.Errorf("expected a positioned triangle surface and nonnegative distance")
 	}
 	p := source.Float3Attribute(modeling.PositionAttribute)
 	ix := source.Indices()
-	b := Binding{count: p.Len(), indices: make([]int, ix.Len()), samples: make([]Sample, count)}
+	b := Binding{count: p.Len(), indices: make([]int, ix.Len()), samples: make([]Sample, len(points))}
 	if ix.Len()%3 != 0 {
 		return Binding{}, fmt.Errorf("incomplete triangles")
 	}
@@ -83,8 +83,7 @@ func bind(source modeling.Mesh, count int, point func(int) vector3.Float64, maxD
 		}
 	}
 	tree := source.OctTree()
-	for i := range count {
-		q := point(i)
+	for i, q := range points {
 		if math.IsNaN(q.LengthSquared()) || math.IsInf(q.LengthSquared(), 0) {
 			return Binding{}, fmt.Errorf("invalid point %d", i)
 		}
@@ -122,6 +121,40 @@ func Interpolate[T any](b Binding, m modeling.Mesh, get func(int) T, mix func([3
 		out[i] = mix([3]T{get(v[0]), get(v[1]), get(v[2])}, s.Weights)
 	}
 	return out, nil
+}
+
+func sampleAttribute[T any](b Binding, m modeling.Mesh, key string, has func(modeling.Mesh, string) bool, read func(modeling.Mesh, string) *iter.ArrayIterator[T], mix func([3]T, [3]float64) T) ([]T, error) {
+	if !has(m, key) {
+		return nil, fmt.Errorf("mesh has no %q attribute of this size", key)
+	}
+	values := read(m, key)
+	if values.Len() != b.count {
+		return nil, fmt.Errorf("attribute %q has %d values, expected %d", key, values.Len(), b.count)
+	}
+	return Interpolate(b, m, values.At, mix)
+}
+
+func weightedSum[T interface {
+	Scale(float64) T
+	Add(T) T
+}](v [3]T, w [3]float64) T {
+	return v[0].Scale(w[0]).Add(v[1].Scale(w[1])).Add(v[2].Scale(w[2]))
+}
+
+func (b Binding) SampleAttribute1D(source modeling.Mesh, key string) ([]float64, error) {
+	return sampleAttribute(b, source, key, modeling.Mesh.HasFloat1Attribute, modeling.Mesh.Float1Attribute, func(v [3]float64, w [3]float64) float64 { return v[0]*w[0] + v[1]*w[1] + v[2]*w[2] })
+}
+
+func (b Binding) SampleAttribute2D(source modeling.Mesh, key string) ([]vector2.Float64, error) {
+	return sampleAttribute(b, source, key, modeling.Mesh.HasFloat2Attribute, modeling.Mesh.Float2Attribute, weightedSum[vector2.Float64])
+}
+
+func (b Binding) SampleAttribute3D(source modeling.Mesh, key string) ([]vector3.Float64, error) {
+	return sampleAttribute(b, source, key, modeling.Mesh.HasFloat3Attribute, modeling.Mesh.Float3Attribute, weightedSum[vector3.Float64])
+}
+
+func (b Binding) SampleAttribute4D(source modeling.Mesh, key string) ([]vector4.Float64, error) {
+	return sampleAttribute(b, source, key, modeling.Mesh.HasFloat4Attribute, modeling.Mesh.Float4Attribute, weightedSum[vector4.Float64])
 }
 
 func (b Binding) Evaluate(m modeling.Mesh) ([]vector3.Float64, error) {

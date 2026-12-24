@@ -26,6 +26,7 @@ interface Marker {
   bone: Bone;
   mesh: Mesh;
   material: MeshBasicMaterial;
+  draggable: boolean;
 }
 
 export interface SkeletonOverlayConfig {
@@ -33,10 +34,6 @@ export interface SkeletonOverlayConfig {
   domElement: HTMLElement;
   orbitControls: OrbitControls;
   onPoseStart: () => void;
-}
-
-function draggable(bone: Bone): boolean {
-  return bone.parent instanceof Bone;
 }
 
 export class SkeletonOverlay extends Group {
@@ -86,14 +83,15 @@ export class SkeletonOverlay extends Group {
       }
     });
     for (const bone of bones) {
-      if (!draggable(bone)) {
+      const draggable = bone.parent instanceof Bone;
+      if (!draggable) {
         this.roots.push(bone);
         const helper = new SkeletonHelper(bone);
         this.helpers.push(helper);
         this.add(helper);
       }
       const material = new MeshBasicMaterial({
-        color: draggable(bone) ? MARKER_COLOR : ROOT_MARKER_COLOR,
+        color: draggable ? MARKER_COLOR : ROOT_MARKER_COLOR,
         toneMapped: false,
         depthTest: false,
         transparent: true,
@@ -102,7 +100,7 @@ export class SkeletonOverlay extends Group {
       mesh.renderOrder = 2;
       mesh.frustumCulled = false;
       this.add(mesh);
-      this.markers.push({ bone, mesh, material });
+      this.markers.push({ bone, mesh, material, draggable });
     }
     requestRender();
   }
@@ -155,9 +153,10 @@ export class SkeletonOverlay extends Group {
       return null;
     }
     this.raycaster.setFromCamera(this.pointer(event), this.config.camera);
-    const hits = this.raycaster.intersectObjects(this.markers.map((m) => m.mesh), false);
-    const hit = hits.find((h) => draggable(this.markers.find((m) => m.mesh === h.object).bone)) ?? hits[0];
-    return hit ? this.markers.find((m) => m.mesh === hit.object) : null;
+    const hits = this.raycaster
+      .intersectObjects(this.markers.map((m) => m.mesh), false)
+      .map((hit) => this.markers.find((m) => m.mesh === hit.object));
+    return hits.find((m) => m.draggable) ?? hits[0] ?? null;
   }
 
   private setHovered(marker: Marker | null): void {
@@ -165,15 +164,15 @@ export class SkeletonOverlay extends Group {
       return;
     }
     if (this.hovered) {
-      this.hovered.material.color.setHex(draggable(this.hovered.bone) ? MARKER_COLOR : ROOT_MARKER_COLOR);
+      this.hovered.material.color.setHex(this.hovered.draggable ? MARKER_COLOR : ROOT_MARKER_COLOR);
     }
     this.hovered = marker;
     const element = this.config.domElement;
     if (marker) {
-      if (draggable(marker.bone)) {
+      if (marker.draggable) {
         marker.material.color.setHex(ACTIVE_MARKER_COLOR);
       }
-      element.style.cursor = draggable(marker.bone) ? "grab" : "";
+      element.style.cursor = marker.draggable ? "grab" : "";
       element.title = marker.bone.userData.name ?? marker.bone.name;
     } else {
       element.style.cursor = "";
@@ -193,7 +192,7 @@ export class SkeletonOverlay extends Group {
       return;
     }
     const marker = this.pick(event);
-    if (!marker || !draggable(marker.bone)) {
+    if (!marker || !marker.draggable) {
       return;
     }
     event.stopPropagation();

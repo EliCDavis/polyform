@@ -16,13 +16,6 @@ import (
 
 const maxVoxels = 64_000_000
 
-type GeodesicParams struct {
-	VoxelSize     float64
-	Stiffness     float64
-	Inside        sample.Vec3ToFloat
-	MaxInfluences int
-}
-
 type solidGrid struct {
 	min   vector3.Float64
 	size  float64
@@ -128,6 +121,14 @@ func (g solidGrid) boneCells(bone geometry.Line3D) []int {
 	return cells
 }
 
+func (g solidGrid) solver() *geodesicSolver {
+	distance := make([]float32, len(g.solid))
+	for i := range distance {
+		distance[i] = float32(math.Inf(1))
+	}
+	return &geodesicSolver{grid: g, distance: distance}
+}
+
 type cellDistance struct {
 	cell     int32
 	distance float32
@@ -178,14 +179,6 @@ type geodesicSolver struct {
 	distance []float32
 	touched  []int32
 	queue    cellQueue
-}
-
-func newGeodesicSolver(grid solidGrid) *geodesicSolver {
-	distance := make([]float32, len(grid.solid))
-	for i := range distance {
-		distance[i] = float32(math.Inf(1))
-	}
-	return &geodesicSolver{grid: grid, distance: distance}
 }
 
 func (s *geodesicSolver) solve(sources []int) {
@@ -242,47 +235,36 @@ func (s *geodesicSolver) solve(sources []int) {
 	}
 }
 
-func deforming(joints []Joint, parents []int) []bool {
-	deforms := make([]bool, len(joints))
-	for i, joint := range joints {
-		deforms[i] = true
-		if joint.Length != 0 || len(joint.Children) != 0 || parents[i] < 0 {
-			continue
-		}
-		parent := joints[parents[i]]
-		tip := parent.Bone().GetEndPoint()
-		if parent.Length > 0 && tip.Distance(joint.Rest.Position()) <= 1e-6*(1+parent.Length) {
-			deforms[i] = false
-		}
-	}
-	return deforms
+type jointDistance struct {
+	joint    int
+	distance float64
 }
 
-func boneDistance(joint Joint, p vector3.Float64) float64 {
-	bone := joint.Bone()
-	return bone.AtTime(bone.ClosestTimeOnLine(p)).Distance(p)
-}
+type jointDistances []jointDistance
 
-func falloff(joints []int, distances []float64, floor, power float64) []Influence {
+func (d jointDistances) influences(floor, power float64) Influences {
 	nearest := math.Inf(1)
-	for _, distance := range distances {
-		nearest = math.Min(nearest, distance)
+	for _, reached := range d {
+		nearest = math.Min(nearest, reached.distance)
 	}
-	influences := make([]Influence, 0, len(joints))
-	for i, distance := range distances {
-		weight := math.Pow((nearest+floor)/(distance+floor), power)
+	influences := make(Influences, 0, len(d))
+	for _, reached := range d {
+		weight := math.Pow((nearest+floor)/(reached.distance+floor), power)
 		if weight > 1e-3 {
-			influences = append(influences, Influence{Joint: joints[i], Weight: weight})
+			influences = append(influences, Influence{Joint: reached.joint, Weight: weight})
 		}
 	}
 	return influences
 }
 
-func stiffnessPower(stiffness float64) float64 {
-	return 2 + 14*math.Max(0, math.Min(1, stiffness))
+type GeodesicBinder struct {
+	VoxelSize     float64
+	Stiffness     float64
+	Inside        sample.Vec3ToFloat
+	MaxInfluences int
 }
 
-func BindGeodesic(m modeling.Mesh, skeleton Joint, p GeodesicParams) (modeling.Mesh, error) {
+func (p GeodesicBinder) Bind(m modeling.Mesh, skeleton Joint) (modeling.Mesh, error) {
 	if !m.HasFloat3Attribute(modeling.PositionAttribute) {
 		return m, errors.New("mesh has no positions to bind")
 	}
@@ -290,8 +272,8 @@ func BindGeodesic(m modeling.Mesh, skeleton Joint, p GeodesicParams) (modeling.M
 		return m, errors.New("voxel size must be greater than 0")
 	}
 
-	joints, parents := skeleton.Flatten()
-	deforms := deforming(joints, parents)
+	joints, _ := skeleton.Flatten()
+	deforms := skeleton.deforming()
 	positions := m.Float3Attribute(modeling.PositionAttribute)
 
 	low := vector3.Fill(math.Inf(1))
@@ -345,7 +327,7 @@ func BindGeodesic(m modeling.Mesh, skeleton Joint, p GeodesicParams) (modeling.M
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			solver := newGeodesicSolver(grid)
+			solver := grid.solver()
 			for joint := range next {
 				solver.solve(sources[joint])
 				reached := make([]float32, len(vertexCell))
@@ -364,27 +346,24 @@ func BindGeodesic(m modeling.Mesh, skeleton Joint, p GeodesicParams) (modeling.M
 	close(next)
 	wg.Wait()
 
-	power := stiffnessPower(p.Stiffness)
-	influences := make([][]Influence, positions.Len())
-	for v := range influences {
-		var reachedJoints []int
-		var reached []float64
+	power := 2 + 14*math.Max(0, math.Min(1, p.Stiffness))
+	skin := make(Skin, positions.Len())
+	for v := range skin {
+		var reached jointDistances
 		for joint := range joints {
 			if deforms[joint] && !math.IsInf(float64(distances[joint][v]), 1) {
-				reachedJoints = append(reachedJoints, joint)
-				reached = append(reached, float64(distances[joint][v]))
+				reached = append(reached, jointDistance{joint, float64(distances[joint][v])})
 			}
 		}
 		if len(reached) == 0 {
 			for joint := range joints {
 				if deforms[joint] {
-					reachedJoints = append(reachedJoints, joint)
-					reached = append(reached, boneDistance(joints[joint], positions.At(v)))
+					reached = append(reached, jointDistance{joint, joints[joint].boneDistance(positions.At(v))})
 				}
 			}
 		}
-		influences[v] = falloff(reachedJoints, reached, p.VoxelSize, power)
+		skin[v] = reached.influences(p.VoxelSize, power)
 	}
 
-	return WriteSkin(m, influences, p.MaxInfluences), nil
+	return skin.Write(m, p.MaxInfluences), nil
 }

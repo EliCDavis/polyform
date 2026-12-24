@@ -24,11 +24,12 @@ func (n FloatCurveNode) Out(out *nodes.StructOutput[Curve]) {
 		out.CaptureError(err)
 		return
 	}
-	if err := Curve(a).Validate(); err != nil {
+	c := Curve(a)
+	if err := c.Validate(); err != nil {
 		out.CaptureError(err)
 		return
 	}
-	out.Set(a)
+	out.Set(c)
 }
 
 type SampleCurveNode struct {
@@ -86,8 +87,7 @@ func (n VectorFramesNode) Out(out *nodes.StructOutput[[]Frame[vector3.Float64]])
 	if n.Curve == nil || n.From == nil || n.To == nil {
 		return
 	}
-	a, b := nodes.GetOutputValue(out, n.From), nodes.GetOutputValue(out, n.To)
-	out.Set(Map(nodes.GetOutputValue(out, n.Curve), func(t float64) vector3.Float64 { return a.Add(b.Sub(a).Scale(t)) }))
+	out.Set(nodes.GetOutputValue(out, n.Curve).Vectors(nodes.GetOutputValue(out, n.From), nodes.GetOutputValue(out, n.To)))
 }
 
 type RotationKeysNode struct {
@@ -126,22 +126,22 @@ func (n VectorKeysNode) Out(out *nodes.StructOutput[[]Frame[vector3.Float64]]) {
 	out.Set(a)
 }
 
-type DriveNode struct {
-	Input    nodes.Output[Curve]
-	Response nodes.Output[Curve]
+type ComposeNode struct {
+	Outer    nodes.Output[Curve]
+	Inner    nodes.Output[Curve]
 	Duration nodes.Output[float64] `description:"Seconds to bake evenly spaced keys over, exact keys at 0."`
 	Samples  nodes.Output[int]     `default:"33"`
 }
 
-func (DriveNode) Description() string {
-	return "Looks up the value of Input on the Response curve at every moment."
+func (ComposeNode) Description() string {
+	return "Outer evaluated at the value of Inner."
 }
 
-func (n DriveNode) Out(out *nodes.StructOutput[Curve]) {
-	if n.Input == nil || n.Response == nil {
+func (n ComposeNode) Out(out *nodes.StructOutput[Curve]) {
+	if n.Outer == nil || n.Inner == nil {
 		return
 	}
-	curve, err := Drive(nodes.GetOutputValue(out, n.Input), nodes.GetOutputValue(out, n.Response))
+	curve, err := nodes.GetOutputValue(out, n.Outer).Compose(nodes.GetOutputValue(out, n.Inner))
 	if err != nil {
 		out.CaptureError(err)
 		return
@@ -156,5 +156,5 @@ func (n DriveNode) Out(out *nodes.StructOutput[Curve]) {
 		out.CaptureError(err)
 		return
 	}
-	out.Set(frames)
+	out.Set(Curve(frames))
 }

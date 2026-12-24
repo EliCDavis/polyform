@@ -3,8 +3,33 @@ package rig
 import (
 	"github.com/EliCDavis/polyform/math/sample"
 	"github.com/EliCDavis/polyform/modeling"
+	"github.com/EliCDavis/polyform/modeling/surface"
 	"github.com/EliCDavis/polyform/nodes"
 )
+
+type TransferWeightsNode struct {
+	Source, Destination nodes.Output[modeling.Mesh]
+	Binding             nodes.Output[surface.Binding]
+}
+
+func (TransferWeightsNode) Description() string {
+	return "Copies skin weights from a surface to a mesh bound to it."
+}
+
+func (n TransferWeightsNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
+	if n.Source == nil || n.Destination == nil || n.Binding == nil {
+		return
+	}
+	source := nodes.GetOutputValue(out, n.Source)
+	skin, err := ReadSkin(source)
+	if err != nil {
+		out.CaptureError(err)
+		return
+	}
+	m, err := skin.Transfer(source, nodes.GetOutputValue(out, n.Destination), nodes.GetOutputValue(out, n.Binding))
+	out.CaptureError(err)
+	out.Set(m)
+}
 
 type EditSkinNode struct {
 	Mesh     nodes.Output[modeling.Mesh]
@@ -21,6 +46,25 @@ func (n EditSkinNode) Out(out *nodes.StructOutput[SkinWeights]) {
 	skin, err := EditSkin(nodes.GetOutputValue(out, n.Mesh), nodes.GetOutputValue(out, n.Skeleton))
 	out.CaptureError(err)
 	out.Set(skin)
+}
+
+type PaintWeightsNode struct {
+	Skin  nodes.Output[SkinWeights]
+	Parts []nodes.Output[Part]  `description:"Each field paints the first joint of its chain."`
+	Fade  nodes.Output[float64] `default:"0.0" description:"Distance outside the fields over which the paint fades."`
+}
+
+func (PaintWeightsNode) Description() string {
+	return "Gives the vertices inside each field to a joint, sharing overlaps evenly."
+}
+
+func (n PaintWeightsNode) Out(out *nodes.StructOutput[SkinWeights]) {
+	if n.Skin == nil {
+		return
+	}
+	s, err := nodes.GetOutputValue(out, n.Skin).Paint(nodes.GetOutputValues(out, n.Parts), nodes.GetOutputValue(out, n.Fade))
+	out.CaptureError(err)
+	out.Set(s)
 }
 
 type DiffuseSkinNode struct {

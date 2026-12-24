@@ -72,7 +72,7 @@ func (n AttachNode) Out(out *nodes.StructOutput[Joint]) {
 		out.CaptureError(nodes.NilInputError{Input: n.Parent})
 		return
 	}
-	attached, err := Attach(nodes.GetOutputValue(out, n.Parent), nodes.GetOutputValues(out, n.Children)...)
+	attached, err := nodes.GetOutputValue(out, n.Parent).Attach(nodes.GetOutputValues(out, n.Children)...)
 	out.CaptureError(err)
 	out.Set(attached)
 }
@@ -93,8 +93,7 @@ func (n MirrorSkeletonNode) Out(out *nodes.StructOutput[Joint]) {
 		out.CaptureError(nodes.NilInputError{Input: n.Skeleton})
 		return
 	}
-	mirrored, err := Mirror(
-		nodes.GetOutputValue(out, n.Skeleton),
+	mirrored, err := nodes.GetOutputValue(out, n.Skeleton).Mirror(
 		nodes.GetOutputValue(out, n.Normal),
 		nodes.GetOutputValue(out, n.Find),
 		nodes.GetOutputValue(out, n.Replace),
@@ -160,12 +159,12 @@ func (n BindSkinNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 		out.Set(mesh)
 		return
 	}
-	bound, err := BindGeodesic(mesh, nodes.GetOutputValue(out, n.Skeleton), GeodesicParams{
+	bound, err := GeodesicBinder{
 		VoxelSize:     nodes.GetOutputValue(out, n.VoxelSize),
 		Stiffness:     nodes.GetOutputValue(out, n.Stiffness),
 		Inside:        nodes.TryGetOutputValue(out, n.Inside, nil),
 		MaxInfluences: nodes.GetOutputValue(out, n.MaxInfluences),
-	})
+	}.Bind(mesh, nodes.GetOutputValue(out, n.Skeleton))
 	out.CaptureError(err)
 	out.Set(bound)
 }
@@ -186,9 +185,16 @@ func (n SmoothSkinWeightsNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 		out.Set(mesh)
 		return
 	}
-	smoothed, err := SmoothSkin(mesh, nodes.GetOutputValue(out, n.Iterations), nodes.GetOutputValue(out, n.Amount))
-	out.CaptureError(err)
-	out.Set(smoothed)
+	skin, err := ReadSkin(mesh)
+	if err == nil {
+		skin, err = skin.Smooth(mesh, nodes.GetOutputValue(out, n.Iterations), nodes.GetOutputValue(out, n.Amount))
+	}
+	if err != nil {
+		out.CaptureError(err)
+		out.Set(mesh)
+		return
+	}
+	out.Set(skin.Write(mesh, MaxInfluences))
 }
 
 type SkinPartNode struct {
@@ -232,11 +238,11 @@ func (n BindSkinPartsNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 		out.Set(mesh)
 		return
 	}
-	bound, err := BindParts(mesh, nodes.GetOutputValue(out, n.Skeleton), PartsParams{
+	bound, err := PartsBinder{
 		Parts:         nodes.GetOutputValues(out, n.Parts),
 		Blend:         nodes.GetOutputValue(out, n.Blend),
 		MaxInfluences: nodes.GetOutputValue(out, n.MaxInfluences),
-	})
+	}.Bind(mesh, nodes.GetOutputValue(out, n.Skeleton))
 	out.CaptureError(err)
 	out.Set(bound)
 }

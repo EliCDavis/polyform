@@ -42,44 +42,32 @@ func (l Layer) At(t, duration float64) (local, weight float64) {
 
 func (l Layer) Rotation(base, overlay, reference quaternion.Quaternion, weight float64) quaternion.Quaternion {
 	if !l.Additive {
-		return quaternion.Slerp(base, overlay, weight)
+		return base.Slerp(overlay, weight)
 	}
 	inverse := quaternion.New(reference.Dir().Scale(-1), reference.W())
 	delta := inverse.Multiply(overlay)
-	return base.Multiply(quaternion.Slerp(quaternion.Identity(), delta, weight)).Normalize()
+	return base.Multiply(quaternion.Identity().Slerp(delta, weight)).Normalize()
 }
 
-func Bake[T any](duration float64, count int, at func(float64) T) ([]Frame[T], error) {
-	if !(duration > 0) || math.IsInf(duration, 0) || count < 2 {
-		return nil, fmt.Errorf("expected a positive duration and at least two samples")
-	}
-	keys := make([]Frame[T], count)
-	for i := range keys {
-		t := duration * (float64(i) / float64(count-1))
-		keys[i] = NewFrame(t, at(t))
-	}
-	return keys, nil
-}
-
-func LayerRotation(base, overlay []Frame[quaternion.Quaternion], layer Layer, duration float64, samples int) ([]Frame[quaternion.Quaternion], error) {
-	if err := layer.Validate(); err != nil {
+func (l Layer) RotationFrames(base, overlay Frames[quaternion.Quaternion], duration float64, samples int) (Frames[quaternion.Quaternion], error) {
+	if err := l.Validate(); err != nil {
 		return nil, err
 	}
-	if err := validate(base); err != nil {
+	if err := base.Validate(); err != nil {
 		return nil, fmt.Errorf("base: %w", err)
 	}
-	if err := validate(overlay); err != nil {
+	if err := overlay.Validate(); err != nil {
 		return nil, fmt.Errorf("overlay: %w", err)
 	}
 	if overlay[len(overlay)-1].Time() <= 0 {
 		return nil, fmt.Errorf("overlay must end at a positive time")
 	}
 	return Bake(duration, samples, func(t float64) quaternion.Quaternion {
-		a := Sample(base, t, quaternion.Slerp)
-		u, w := layer.At(t, overlay[len(overlay)-1].Time())
+		a := base.At(t, quaternion.Quaternion.Slerp)
+		u, w := l.At(t, overlay[len(overlay)-1].Time())
 		if w == 0 {
 			return a
 		}
-		return layer.Rotation(a, Sample(overlay, u, quaternion.Slerp), overlay[0].Val(), w)
+		return l.Rotation(a, overlay.At(u, quaternion.Quaternion.Slerp), overlay[0].Val(), w)
 	})
 }

@@ -12,7 +12,6 @@ import (
 	"github.com/EliCDavis/polyform/modeling/marching"
 	"github.com/EliCDavis/polyform/modeling/meshops"
 	"github.com/EliCDavis/polyform/modeling/rig"
-	"github.com/EliCDavis/polyform/modeling/rig/animation"
 	"github.com/EliCDavis/vector/vector3"
 )
 
@@ -115,26 +114,25 @@ func main() {
 		wagAngles[i] = 0.6 * math.Sin(2*math.Pi*float64(i)/float64(len(wagAngles)-1))
 	}
 
-	tail := check(animation.AnimateChain(chain("tail", tailStart, tailEnd), wag, wagAngles, vector3.Up[float64](), 0))
+	tail := check(chain("tail", tailStart, tailEnd).AnimateChain(wag, wagAngles, vector3.Up[float64](), 0))
 	arm := chain("arm.L", armStart, hand)
 	leg := chain("leg.L", legStart, footPos)
 
-	skeleton := check(rig.Attach(
-		chain("spine", buttPosition, hipPosition, headPosition),
+	skeleton := check(chain("spine", buttPosition, hipPosition, headPosition).Attach(
 		tail,
 		arm,
-		check(rig.Mirror(arm, vector3.Right[float64](), ".L", ".R")),
+		check(arm.Mirror(vector3.Right[float64](), ".L", ".R")),
 		leg,
-		check(rig.Mirror(leg, vector3.Right[float64](), ".L", ".R")),
+		check(leg.Mirror(vector3.Right[float64](), ".L", ".R")),
 	))
 
-	mesh = check(rig.BindGeodesic(mesh, skeleton, rig.GeodesicParams{
+	mesh = check(rig.GeodesicBinder{
 		VoxelSize:     0.05,
 		Stiffness:     0.2,
 		Inside:        gopher.Float1Functions[modeling.PositionAttribute],
 		MaxInfluences: rig.MaxInfluences,
-	}))
-	mesh = check(rig.SmoothSkin(mesh, 4, 0.5))
+	}.Bind(mesh, skeleton))
+	mesh = check(check(rig.ReadSkin(mesh)).Smooth(mesh, 4, 0.5)).Write(mesh, rig.MaxInfluences)
 
 	log.Printf("time to rig: %s", time.Since(start))
 

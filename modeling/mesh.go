@@ -987,6 +987,20 @@ func (m Mesh) VertexNeighborTable() VertexLUT {
 	return table
 }
 
+func (m Mesh) FirstVertexAtPosition() []int {
+	positions := m.Float3Attribute(PositionAttribute)
+	first := make([]int, positions.Len())
+	seen := make(map[vector3.Float64]int)
+	for v := range first {
+		p := positions.At(v)
+		if _, ok := seen[p]; !ok {
+			seen[p] = v
+		}
+		first[v] = seen[p]
+	}
+	return first
+}
+
 func (m Mesh) requireTopology(t Topology) {
 	if m.topology != t {
 		panic(fmt.Errorf("can not perform operation for a mesh with a topology of %s, requires %s topology", m.topology.String(), t.String()))

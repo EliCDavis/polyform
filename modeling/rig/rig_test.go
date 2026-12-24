@@ -8,6 +8,7 @@ import (
 	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling"
+	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/modeling/primitives"
 	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/polyform/nodes"
@@ -24,12 +25,17 @@ func chain(t *testing.T, name string, points ...vector3.Float64) rig.Joint {
 	return joint
 }
 
+func readSkin(t *testing.T, m modeling.Mesh) rig.Skin {
+	t.Helper()
+	skin, err := rig.ReadSkin(m)
+	require.NoError(t, err)
+	return skin
+}
+
 func weightsByJoint(t *testing.T, m modeling.Mesh, vertex int) map[int]float64 {
 	t.Helper()
-	influences, err := rig.ReadSkin(m)
-	require.NoError(t, err)
 	weights := make(map[int]float64)
-	for _, influence := range influences[vertex] {
+	for _, influence := range readSkin(t, m)[vertex] {
 		weights[influence.Joint] = influence.Weight
 	}
 	return weights
@@ -61,7 +67,7 @@ func TestAttachParentsEachChildToTheNearestJointOfTheParent(t *testing.T) {
 	tail := chain(t, "tail", vector3.New(0., -0.2, -0.4), vector3.New(0., -0.3, -0.8))
 	leg := chain(t, "leg", vector3.New(0.5, -0.5, 0.), vector3.New(0.6, -1., 0.))
 
-	skeleton, err := rig.Attach(spine, tail, leg)
+	skeleton, err := spine.Attach(tail, leg)
 	require.NoError(t, err)
 
 	joints, parents := skeleton.Flatten()
@@ -76,14 +82,14 @@ func TestAttachParentsEachChildToTheNearestJointOfTheParent(t *testing.T) {
 
 func TestAttachRejectsTwoJointsWithOneName(t *testing.T) {
 	arm := chain(t, "arm", vector3.New(0., 0., 0.), vector3.New(1., 0., 0.))
-	_, err := rig.Attach(arm, arm)
+	_, err := arm.Attach(arm)
 	assert.ErrorContains(t, err, "arm.0")
 }
 
 func TestMirrorReflectsBonesAndRenames(t *testing.T) {
 	arm := chain(t, "arm.L", vector3.New(0.5, 1., 0.2), vector3.New(1.5, 0.5, 0.4))
 
-	mirrored, err := rig.Mirror(arm, vector3.Right[float64](), ".L", ".R")
+	mirrored, err := arm.Mirror(vector3.Right[float64](), ".L", ".R")
 	require.NoError(t, err)
 
 	assert.Equal(t, "arm.R.0", mirrored.Name)
@@ -98,14 +104,14 @@ func TestMirrorReflectsMotion(t *testing.T) {
 	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
 		modeling.PositionAttribute: {vector3.New(1.5, 0., 0.)},
 	}, nil, nil)
-	mesh = rig.WriteSkin(mesh, [][]rig.Influence{{{Joint: 0, Weight: 1}}}, 4)
+	mesh = rig.Skin{{{Joint: 0, Weight: 1}}}.Write(mesh, 4)
 
-	mirrored, err := rig.Mirror(arm, vector3.Right[float64](), ".L", ".R")
+	mirrored, err := arm.Mirror(vector3.Right[float64](), ".L", ".R")
 	require.NoError(t, err)
-	posed, err := rig.Pose(mesh, arm, clip, 0)
+	posed, err := arm.Pose(mesh, clip, 0)
 	require.NoError(t, err)
 	mirroredMesh := mesh.SetFloat3Attribute(modeling.PositionAttribute, []vector3.Float64{vector3.New(-1.5, 0., 0.)})
-	posedMirror, err := rig.Pose(mirroredMesh, mirrored, clip, 0)
+	posedMirror, err := mirrored.Pose(mirroredMesh, clip, 0)
 	require.NoError(t, err)
 
 	tip := posed.Float3Attribute(modeling.PositionAttribute).At(0)
@@ -114,21 +120,104 @@ func TestMirrorReflectsMotion(t *testing.T) {
 	assert.InDelta(t, 0, mirroredTip.Distance(vector3.New(-tip.X(), tip.Y(), tip.Z())), 1e-9)
 }
 
+func TestTrackTurnsAtConstantAngularSpeed(t *testing.T) {
+	axis := vector3.Up[float64]()
+	start := quaternion.Identity()
+	end := quaternion.FromTheta(2*math.Pi/3, axis)
+	want := quaternion.FromTheta(math.Pi/6, axis)
+	for _, q := range []quaternion.Quaternion{end, quaternion.New(end.Dir().Scale(-1), -end.W())} {
+		got := rig.Track{Rotations: []quaternion.Quaternion{start, q}}.At(.25)
+		require.InDelta(t, 1., got.Dot(want), 1e-9)
+	}
+}
+
+func angleOf(t *testing.T, joint rig.Joint, clip rig.Clip, key int) float64 {
+	t.Helper()
+	track, ok := joint.Track(clip)
+	require.True(t, ok, joint.Name)
+	return 2 * math.Acos(track.Rotations[key].W())
+}
+
+func TestAnimateChainSpreadsTheBendOverItsBones(t *testing.T) {
+	clip := rig.Clip{Name: "bend", Duration: 1}
+	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.), vector3.New(0., 0., 2.))
+
+	animated, err := limb.AnimateChain(clip, []float64{0, 1}, vector3.Up[float64](), 0)
+	require.NoError(t, err)
+
+	joints, _ := animated.Flatten()
+	assert.InDelta(t, 0.5, angleOf(t, joints[0], clip, 1), 1e-9)
+	assert.InDelta(t, 0.5, angleOf(t, joints[1], clip, 1), 1e-9)
+	_, moves := joints[2].Track(clip)
+	assert.False(t, moves, "the end joint has no bone to turn")
+	assert.Empty(t, limb.Motion, "the chain passed in is left as it was")
+}
+
+func TestAnimateChainFalloffMovesTheBendTowardTheTip(t *testing.T) {
+	clip := rig.Clip{Name: "bend", Duration: 1}
+	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.), vector3.New(0., 0., 2.))
+
+	animated, err := limb.AnimateChain(clip, []float64{1}, vector3.Up[float64](), 1)
+	require.NoError(t, err)
+
+	joints, _ := animated.Flatten()
+	_, moves := joints[0].Track(clip)
+	assert.False(t, moves, "a joint with no share of the bend gets no track")
+	assert.InDelta(t, 1, angleOf(t, joints[1], clip, 0), 1e-9)
+}
+
+func TestAnimateChainRefusesAClipTheChainAlreadyHas(t *testing.T) {
+	clip := rig.Clip{Name: "bend", Duration: 1}
+	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.))
+
+	once, err := limb.AnimateChain(clip, []float64{1}, vector3.Up[float64](), 0)
+	require.NoError(t, err)
+	_, err = once.AnimateChain(clip, []float64{1}, vector3.Up[float64](), 0)
+	assert.ErrorContains(t, err, "limb.0")
+
+	other, err := once.AnimateChain(rig.Clip{Name: "idle", Duration: 3}, []float64{1}, vector3.Up[float64](), 0)
+	require.NoError(t, err)
+	assert.Len(t, other.Clips(), 2)
+}
+
+func TestLayerClipMask(t *testing.T) {
+	a := rig.Clip{Name: "rest", Duration: 2}
+	b := rig.Clip{Name: "turn", Duration: 1}
+	dst := rig.Clip{Name: "together", Duration: 2}
+	neutral := quaternion.Identity()
+	turn := quaternion.FromTheta(.7, vector3.Up[float64]())
+	tracks := []rig.Track{{Clip: a, Rotations: []quaternion.Quaternion{neutral, neutral}}, {Clip: b, Rotations: []quaternion.Quaternion{neutral, turn}}}
+	root := rig.Joint{Name: "base", Motion: tracks, Children: []rig.Joint{{Name: "hinge", Motion: tracks}}}
+	composed, err := root.LayerClip(a, b, dst, animation.Layer{Start: .5}, []string{"hinge"}, 5)
+	require.NoError(t, err)
+	_, err = root.LayerClip(a, b, dst, animation.Layer{}, []string{"hinge", "hnige"}, 5)
+	require.ErrorContains(t, err, "hnige")
+	require.Len(t, root.Children[0].Motion, 2)
+	r, ok := composed.Track(dst)
+	require.True(t, ok)
+	require.Equal(t, neutral, r.Rotations[3])
+	child, ok := composed.Children[0].Track(dst)
+	require.True(t, ok)
+	require.InDelta(t, 1., turn.Dot(child.Rotations[3]), 1e-8)
+	require.Equal(t, neutral, child.Rotations[4])
+	_, err = root.LayerClip(a, b, a, animation.Layer{}, nil, 5)
+	require.Error(t, err)
+}
+
 func TestBindGeodesicDoesNotLeakAcrossAGap(t *testing.T) {
 	box := primitives.Cube{Width: 0.4, Height: 2, Depth: 0.4, Dimensions: 6}.Welded()
 	left := box.Translate(vector3.New(-0.3, 0., 0.))
 	right := box.Translate(vector3.New(0.3, 0., 0.))
-	skeleton, err := rig.Attach(
-		chain(t, "left", vector3.New(-0.3, -0.9, 0.), vector3.New(-0.3, 0.9, 0.)),
+	skeleton, err := chain(t, "left", vector3.New(-0.3, -0.9, 0.), vector3.New(-0.3, 0.9, 0.)).Attach(
 		chain(t, "right", vector3.New(0.3, -0.9, 0.), vector3.New(0.3, 0.9, 0.)),
 	)
 	require.NoError(t, err)
 	joints, _ := skeleton.Flatten()
 	require.Equal(t, "right.0", joints[2].Name)
 
-	bound, err := rig.BindGeodesic(left.Append(right), skeleton, rig.GeodesicParams{VoxelSize: 0.05, MaxInfluences: 4})
+	bound, err := rig.GeodesicBinder{VoxelSize: 0.05, MaxInfluences: 4}.Bind(left.Append(right), skeleton)
 	require.NoError(t, err)
-	require.NoError(t, rig.ValidateSkin(bound, skeleton.Count()))
+	require.NoError(t, readSkin(t, bound).Validate(skeleton.Count()))
 
 	positions := bound.Float3Attribute(modeling.PositionAttribute)
 	for v := range positions.Len() {
@@ -145,9 +234,9 @@ func TestBindGeodesicBlendsBetweenTheBonesOfAChain(t *testing.T) {
 	box := primitives.Cube{Width: 0.4, Height: 0.4, Depth: 4, Dimensions: 16}.Welded()
 	skeleton := chain(t, "limb", vector3.New(0., 0., -1.9), vector3.New(0., 0., 0.), vector3.New(0., 0., 1.9))
 
-	bound, err := rig.BindGeodesic(box, skeleton, rig.GeodesicParams{VoxelSize: 0.05, Stiffness: 0.2, MaxInfluences: 4})
+	bound, err := rig.GeodesicBinder{VoxelSize: 0.05, Stiffness: 0.2, MaxInfluences: 4}.Bind(box, skeleton)
 	require.NoError(t, err)
-	require.NoError(t, rig.ValidateSkin(bound, skeleton.Count()))
+	require.NoError(t, readSkin(t, bound).Validate(skeleton.Count()))
 
 	positions := bound.Float3Attribute(modeling.PositionAttribute)
 	for v := range positions.Len() {
@@ -171,9 +260,9 @@ func TestBindGeodesicReadsInsideFromAField(t *testing.T) {
 		return math.Max(math.Abs(p.X())-0.2, math.Max(math.Abs(p.Y())-0.2, math.Abs(p.Z())-1))
 	}
 
-	fromMesh, err := rig.BindGeodesic(box, skeleton, rig.GeodesicParams{VoxelSize: 0.05, MaxInfluences: 4})
+	fromMesh, err := rig.GeodesicBinder{VoxelSize: 0.05, MaxInfluences: 4}.Bind(box, skeleton)
 	require.NoError(t, err)
-	fromField, err := rig.BindGeodesic(box, skeleton, rig.GeodesicParams{VoxelSize: 0.05, MaxInfluences: 4, Inside: inside})
+	fromField, err := rig.GeodesicBinder{VoxelSize: 0.05, MaxInfluences: 4, Inside: inside}.Bind(box, skeleton)
 	require.NoError(t, err)
 
 	for v := range box.AttributeLength() {
@@ -184,7 +273,7 @@ func TestBindGeodesicReadsInsideFromAField(t *testing.T) {
 func TestBindGeodesicRefusesAGridTooLargeToHold(t *testing.T) {
 	box := primitives.Cube{Width: 10, Height: 10, Depth: 10}.Welded()
 	skeleton := chain(t, "limb", vector3.New(0., 0., -1.), vector3.New(0., 0., 1.))
-	_, err := rig.BindGeodesic(box, skeleton, rig.GeodesicParams{VoxelSize: 0.001, MaxInfluences: 4})
+	_, err := rig.GeodesicBinder{VoxelSize: 0.001, MaxInfluences: 4}.Bind(box, skeleton)
 	assert.ErrorContains(t, err, "voxels")
 }
 
@@ -192,18 +281,18 @@ func TestSmoothSkinSpreadsWeightsAndKeepsThemNormalised(t *testing.T) {
 	box := primitives.Cube{Width: 0.4, Height: 0.4, Depth: 4, Dimensions: 16}.Welded()
 	skeleton := chain(t, "limb", vector3.New(0., 0., -1.9), vector3.New(0., 0., 0.), vector3.New(0., 0., 1.9))
 	positions := box.Float3Attribute(modeling.PositionAttribute)
-	hard := make([][]rig.Influence, positions.Len())
+	hard := make(rig.Skin, positions.Len())
 	for v := range hard {
-		hard[v] = []rig.Influence{{Joint: 0, Weight: 1}}
+		hard[v] = rig.Influences{{Joint: 0, Weight: 1}}
 		if positions.At(v).Z() > 0 {
 			hard[v][0].Joint = 1
 		}
 	}
-	bound := rig.WriteSkin(box, hard, 4)
 
-	smoothed, err := rig.SmoothSkin(bound, 4, 0.5)
+	skin, err := hard.Smooth(box, 4, 0.5)
 	require.NoError(t, err)
-	require.NoError(t, rig.ValidateSkin(smoothed, skeleton.Count()))
+	smoothed := skin.Write(box, 4)
+	require.NoError(t, readSkin(t, smoothed).Validate(skeleton.Count()))
 
 	blended := 0
 	for v := range positions.Len() {
@@ -216,12 +305,9 @@ func TestSmoothSkinSpreadsWeightsAndKeepsThemNormalised(t *testing.T) {
 }
 
 func TestValidateSkinRejectsAJointTheSkeletonLacks(t *testing.T) {
-	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
-		modeling.PositionAttribute: {vector3.Zero[float64]()},
-	}, nil, nil)
-	mesh = rig.WriteSkin(mesh, [][]rig.Influence{{{Joint: 3, Weight: 1}}}, 4)
-	assert.ErrorContains(t, rig.ValidateSkin(mesh, 2), "joint 3")
-	assert.NoError(t, rig.ValidateSkin(mesh, 4))
+	skin := rig.Skin{{{Joint: 3, Weight: 1}}}
+	assert.ErrorContains(t, skin.Validate(2), "joint 3")
+	assert.NoError(t, skin.Validate(4))
 }
 
 func TestPoseTurnsVerticesWithTheirJointAndItsParents(t *testing.T) {
@@ -233,13 +319,13 @@ func TestPoseTurnsVerticesWithTheirJointAndItsParents(t *testing.T) {
 	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
 		modeling.PositionAttribute: {vector3.New(0., 0., 0.5), vector3.New(0., 0., 1.5)},
 	}, nil, nil)
-	mesh = rig.WriteSkin(mesh, [][]rig.Influence{{{Joint: 0, Weight: 1}}, {{Joint: 1, Weight: 1}}}, 4)
+	mesh = rig.Skin{{{Joint: 0, Weight: 1}}, {{Joint: 1, Weight: 1}}}.Write(mesh, 4)
 
-	rest, err := rig.Pose(mesh, limb, clip, 0)
+	rest, err := limb.Pose(mesh, clip, 0)
 	require.NoError(t, err)
 	assert.InDelta(t, 0, rest.Float3Attribute(modeling.PositionAttribute).At(1).Distance(vector3.New(0., 0., 1.5)), 1e-9)
 
-	posed, err := rig.Pose(mesh, limb, clip, 1)
+	posed, err := limb.Pose(mesh, clip, 1)
 	require.NoError(t, err)
 	positions := posed.Float3Attribute(modeling.PositionAttribute)
 	local := limb.Rest.Rotation().Rotate(quaternion.FromTheta(math.Pi/2, vector3.Up[float64]()).Rotate(vector3.Forward[float64]()))
@@ -250,7 +336,7 @@ func TestPoseTurnsVerticesWithTheirJointAndItsParents(t *testing.T) {
 func TestBindPartsGivesEachSurfaceToItsOwnChain(t *testing.T) {
 	torso := chain(t, "torso", vector3.New(0., -0.5, 0.), vector3.New(0., 0.5, 0.))
 	arm := chain(t, "arm", vector3.New(1., 0., 0.), vector3.New(2., 0., 0.))
-	skeleton, err := rig.Attach(torso, arm)
+	skeleton, err := torso.Attach(arm)
 	require.NoError(t, err)
 	sphere := func(center vector3.Float64, radius float64) func(vector3.Float64) float64 {
 		return func(p vector3.Float64) float64 { return p.Distance(center) - radius }
@@ -259,16 +345,16 @@ func TestBindPartsGivesEachSurfaceToItsOwnChain(t *testing.T) {
 	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
 		modeling.PositionAttribute: {vector3.New(-1., 0., 0.), vector3.New(2.5, 0., 0.), vector3.New(1., 0., 0.)},
 	}, nil, nil)
-	bound, err := rig.BindParts(mesh, skeleton, rig.PartsParams{
+	bound, err := rig.PartsBinder{
 		Parts: []rig.Part{
 			{Field: sphere(vector3.Zero[float64](), 1), Chain: torso},
 			{Field: sphere(vector3.New(1.5, 0., 0.), 1), Chain: arm},
 		},
 		Blend:         0.1,
 		MaxInfluences: 4,
-	})
+	}.Bind(mesh, skeleton)
 	require.NoError(t, err)
-	require.NoError(t, rig.ValidateSkin(bound, skeleton.Count()))
+	require.NoError(t, readSkin(t, bound).Validate(skeleton.Count()))
 
 	joints, _ := skeleton.Flatten()
 	require.Equal(t, "arm.0", joints[2].Name)
@@ -283,9 +369,9 @@ func TestBindPartsMergesPartsThatShareAJoint(t *testing.T) {
 		modeling.PositionAttribute: {vector3.Zero[float64]()},
 	}, nil, nil)
 	part := rig.Part{Field: func(vector3.Float64) float64 { return 0 }, Chain: torso}
-	bound, err := rig.BindParts(mesh, torso, rig.PartsParams{Parts: []rig.Part{part, part}, MaxInfluences: 4})
+	bound, err := rig.PartsBinder{Parts: []rig.Part{part, part}, MaxInfluences: 4}.Bind(mesh, torso)
 	require.NoError(t, err)
-	require.NoError(t, rig.ValidateSkin(bound, torso.Count()))
+	require.NoError(t, readSkin(t, bound).Validate(torso.Count()))
 }
 
 func TestBindPartsRejectsAChainTheSkeletonLacks(t *testing.T) {
@@ -294,9 +380,9 @@ func TestBindPartsRejectsAChainTheSkeletonLacks(t *testing.T) {
 	mesh := modeling.NewPointCloud(nil, map[string][]vector3.Float64{
 		modeling.PositionAttribute: {vector3.Zero[float64]()},
 	}, nil, nil)
-	_, err := rig.BindParts(mesh, torso, rig.PartsParams{
+	_, err := rig.PartsBinder{
 		Parts: []rig.Part{{Field: func(vector3.Float64) float64 { return 0 }, Chain: other}},
-	})
+	}.Bind(mesh, torso)
 	assert.ErrorContains(t, err, "other.0")
 }
 

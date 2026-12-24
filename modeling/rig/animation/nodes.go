@@ -1,13 +1,9 @@
 package animation
 
 import (
-	"errors"
-	"fmt"
-	"math"
-
 	"github.com/EliCDavis/polyform/generator/registry"
-	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/modeling"
+	motion "github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/polyform/nodes"
 	"github.com/EliCDavis/polyform/refutil"
@@ -55,54 +51,6 @@ func (n ClipNode) Phase(out *nodes.StructOutput[[]float64]) {
 	out.Set(phase)
 }
 
-func AnimateChain(chain rig.Joint, clip rig.Clip, angles []float64, axis vector3.Float64, falloff float64) (rig.Joint, error) {
-	if axis.Length() == 0 {
-		return chain, errors.New("axis has no length")
-	}
-
-	bones := 0
-	for joint := chain; ; joint = joint.Children[0] {
-		if _, taken := joint.Track(clip); taken {
-			return chain, fmt.Errorf("joint %q is already animated in clip %q", joint.Name, clip.Name)
-		}
-		if bones > 0 && joint.Length == 0 && len(joint.Children) == 0 {
-			break
-		}
-		bones++
-		if len(joint.Children) == 0 {
-			break
-		}
-	}
-
-	falloff = math.Max(-1, math.Min(1, falloff))
-	return animate(chain, clip, angles, axis, falloff, 0, bones), nil
-}
-
-func animate(joint rig.Joint, clip rig.Clip, angles []float64, axis vector3.Float64, falloff float64, bone, bones int) rig.Joint {
-	if bone >= bones {
-		return joint
-	}
-
-	share := 1.
-	if bones > 1 {
-		share = 1 + falloff*(2*float64(bone)/float64(bones-1)-1)
-	}
-	rotations := make([]quaternion.Quaternion, len(angles))
-	for i, angle := range angles {
-		rotations[i] = quaternion.FromTheta(angle*share/float64(bones), axis)
-	}
-
-	out := joint
-	if share != 0 {
-		out.Motion = append(append([]rig.Track{}, joint.Motion...), rig.Track{Clip: clip, Rotations: rotations})
-	}
-	if len(joint.Children) > 0 {
-		out.Children = append([]rig.Joint{}, joint.Children...)
-		out.Children[0] = animate(joint.Children[0], clip, angles, axis, falloff, bone+1, bones)
-	}
-	return out
-}
-
 type AnimateChainNode struct {
 	Chain   nodes.Output[rig.Joint]
 	Clip    nodes.Output[rig.Clip]
@@ -129,8 +77,7 @@ func (n AnimateChainNode) Out(out *nodes.StructOutput[rig.Joint]) {
 		out.Set(chain)
 		return
 	}
-	animated, err := AnimateChain(
-		chain,
+	animated, err := chain.AnimateChain(
 		nodes.GetOutputValue(out, n.Clip),
 		nodes.TryGetOutputValue(out, n.Angles, nil),
 		nodes.GetOutputValue(out, n.Axis),
@@ -138,6 +85,27 @@ func (n AnimateChainNode) Out(out *nodes.StructOutput[rig.Joint]) {
 	)
 	out.CaptureError(err)
 	out.Set(animated)
+}
+
+type LayerClipNode struct {
+	Skeleton              nodes.Output[rig.Joint]
+	Base, Overlay, Result nodes.Output[rig.Clip]
+	Layer                 nodes.Output[motion.Layer]
+	Joints                nodes.Output[[]string] `description:"Names of the joints the overlay moves, all when empty."`
+	Samples               nodes.Output[int]      `default:"33"`
+}
+
+func (LayerClipNode) Description() string {
+	return "Adds a clip to a skeleton that plays one of its clips over another."
+}
+
+func (n LayerClipNode) Out(out *nodes.StructOutput[rig.Joint]) {
+	if n.Skeleton == nil || n.Base == nil || n.Overlay == nil || n.Result == nil {
+		return
+	}
+	r, err := nodes.GetOutputValue(out, n.Skeleton).LayerClip(nodes.GetOutputValue(out, n.Base), nodes.GetOutputValue(out, n.Overlay), nodes.GetOutputValue(out, n.Result), nodes.TryGetOutputValue(out, n.Layer, motion.Layer{}), nodes.TryGetOutputValue(out, n.Joints, nil), nodes.TryGetOutputValue(out, n.Samples, 33))
+	out.CaptureError(err)
+	out.Set(r)
 }
 
 type PoseMeshNode struct {
@@ -161,9 +129,8 @@ func (n PoseMeshNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 		out.Set(mesh)
 		return
 	}
-	posed, err := rig.Pose(
+	posed, err := nodes.GetOutputValue(out, n.Skeleton).Pose(
 		mesh,
-		nodes.GetOutputValue(out, n.Skeleton),
 		nodes.GetOutputValue(out, n.Clip),
 		nodes.GetOutputValue(out, n.Phase),
 	)

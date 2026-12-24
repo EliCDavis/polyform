@@ -32,7 +32,7 @@ func (SampleAttribute1DNode) Description() string {
 }
 
 func (n SampleAttribute1DNode) Out(out *nodes.Lifted[[]float64]) {
-	sampleValues(out, attributeInputs(n), SampleAttribute1D)
+	sampleValues(out, attributeInputs(n), Binding.SampleAttribute1D)
 }
 
 type SampleAttribute2DNode attributeInputs
@@ -42,7 +42,7 @@ func (SampleAttribute2DNode) Description() string {
 }
 
 func (n SampleAttribute2DNode) Out(out *nodes.Lifted[[]vector2.Float64]) {
-	sampleValues(out, attributeInputs(n), SampleAttribute2D)
+	sampleValues(out, attributeInputs(n), Binding.SampleAttribute2D)
 }
 
 type SampleAttribute3DNode attributeInputs
@@ -52,7 +52,7 @@ func (SampleAttribute3DNode) Description() string {
 }
 
 func (n SampleAttribute3DNode) Out(out *nodes.Lifted[[]vector3.Float64]) {
-	sampleValues(out, attributeInputs(n), SampleAttribute3D)
+	sampleValues(out, attributeInputs(n), Binding.SampleAttribute3D)
 }
 
 type SampleAttribute4DNode attributeInputs
@@ -62,5 +62,5 @@ func (SampleAttribute4DNode) Description() string {
 }
 
 func (n SampleAttribute4DNode) Out(out *nodes.Lifted[[]vector4.Float64]) {
-	sampleValues(out, attributeInputs(n), SampleAttribute4D)
+	sampleValues(out, attributeInputs(n), Binding.SampleAttribute4D)
 }

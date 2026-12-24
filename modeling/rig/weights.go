@@ -15,7 +15,7 @@ import (
 type SkinWeights struct {
 	mesh modeling.Mesh
 	root Joint
-	rows [][]Influence
+	rows Skin
 }
 
 func EditSkin(m modeling.Mesh, root Joint) (SkinWeights, error) {
@@ -36,11 +36,11 @@ func EditSkin(m modeling.Mesh, root Joint) (SkinWeights, error) {
 			return SkinWeights{}, fmt.Errorf("invalid skin index at %d", i)
 		}
 	}
-	if err := ValidateSkin(m, root.Count()); err != nil {
-		return SkinWeights{}, err
-	}
 	rows, err := ReadSkin(m)
 	if err != nil {
+		return SkinWeights{}, err
+	}
+	if err := rows.Validate(root.Count()); err != nil {
 		return SkinWeights{}, err
 	}
 	return SkinWeights{m, root, rows}, nil
@@ -64,15 +64,44 @@ type stencil struct {
 	neighbors []link
 }
 
-func (s SkinWeights) region(r WeightRegion) ([]stencil, error) {
+type stencils []stencil
+
+func (work stencils) shareWithTwins(rows Skin) {
+	for _, w := range work {
+		for _, twin := range w.twins {
+			rows[twin] = rows[w.vertex]
+		}
+	}
+}
+
+func (work stencils) relax(values []float64, steps int) {
+	next := make([]float64, len(work))
+	for range steps {
+		for i, w := range work {
+			avg := 0.
+			for _, e := range w.neighbors {
+				avg += values[e.index] * e.weight
+			}
+			next[i] = values[w.vertex]
+			if len(w.neighbors) > 0 {
+				next[i] += w.rate * (avg - next[i])
+			}
+		}
+		for i, w := range work {
+			values[w.vertex] = next[i]
+		}
+	}
+}
+
+func (s SkinWeights) region(r WeightRegion) (stencils, error) {
 	if !(r.Amount >= 0 && r.Amount <= 1) || !(r.Fade >= 0) || r.Iterations < 0 {
 		return nil, fmt.Errorf("expected amount in [0,1], nonnegative fade and iterations")
 	}
 	pos := s.mesh.Float3Attribute(modeling.PositionAttribute)
-	first := firstAtPosition(s.mesh)
+	first := s.mesh.FirstVertexAtPosition()
 	mask := sdf.Falloff(r.Mask, r.Fade)
 	active := make([]int, len(s.rows))
-	var work []stencil
+	var work stencils
 	for i, f := range first {
 		if f != i {
 			if active[f] > 0 {
@@ -123,31 +152,53 @@ func (s SkinWeights) region(r WeightRegion) ([]stencil, error) {
 	return work, nil
 }
 
-func shareWithTwins(work []stencil, rows [][]Influence) {
-	for _, w := range work {
-		for _, twin := range w.twins {
-			rows[twin] = rows[w.vertex]
-		}
+func (s SkinWeights) Paint(parts []Part, fade float64) (SkinWeights, error) {
+	if fade < 0 || math.IsNaN(fade) || math.IsInf(fade, 0) {
+		return s, fmt.Errorf("paint fade must be finite and nonnegative")
 	}
-}
-
-func relax(work []stencil, values []float64, steps int) {
-	next := make([]float64, len(work))
-	for range steps {
-		for i, w := range work {
-			avg := 0.
-			for _, e := range w.neighbors {
-				avg += values[e.index] * e.weight
-			}
-			next[i] = values[w.vertex]
-			if len(w.neighbors) > 0 {
-				next[i] += w.rate * (avg - next[i])
-			}
-		}
-		for i, w := range work {
-			values[w.vertex] = next[i]
-		}
+	_, names, err := s.groups(nil)
+	if err != nil {
+		return s, err
 	}
+	targets := make([]int, len(parts))
+	for i, p := range parts {
+		j, ok := names[p.Chain.Name]
+		if !ok || p.Field == nil {
+			return s, fmt.Errorf("paint part %d needs a field and a known root joint, got %q", i, p.Chain.Name)
+		}
+		targets[i] = j
+	}
+	pos := s.mesh.Float3Attribute(modeling.PositionAttribute)
+	out := s
+	out.rows = slices.Clone(s.rows)
+	shares := make([]float64, len(parts))
+	for i, row := range s.rows {
+		total := 0.
+		for k, p := range parts {
+			shares[k] = sdf.Falloff(p.Field, fade)(pos.At(i))
+			total += shares[k]
+		}
+		if total == 0 {
+			continue
+		}
+		if math.IsNaN(total) {
+			return s, fmt.Errorf("invalid paint coverage at vertex %d", i)
+		}
+		next := make(Influences, 0, len(row)+len(parts))
+		if total < 1 {
+			for _, a := range row {
+				next = append(next, Influence{a.Joint, a.Weight * (1 - total)})
+			}
+		}
+		for k, share := range shares {
+			if share == 0 {
+				continue
+			}
+			next = next.add(targets[k], share/math.Max(1, total))
+		}
+		out.rows[i] = next
+	}
+	return out, nil
 }
 
 func (s SkinWeights) Diffuse(r WeightRegion) (SkinWeights, error) {
@@ -185,7 +236,7 @@ func (s SkinWeights) Diffuse(r WeightRegion) (SkinWeights, error) {
 				}
 			}
 		}
-		relax(work, values, r.Iterations)
+		work.relax(values, r.Iterations)
 		for _, w := range work {
 			i := w.vertex
 			if values[i] > 0 {
@@ -193,7 +244,7 @@ func (s SkinWeights) Diffuse(r WeightRegion) (SkinWeights, error) {
 			}
 		}
 	}
-	shareWithTwins(work, rows)
+	work.shareWithTwins(rows)
 	s.rows = rows
 	return s, nil
 }
@@ -253,7 +304,7 @@ func (s SkinWeights) DiffuseChain(chain Joint, support string, r WeightRegion, e
 			work[i].rate = 0
 		}
 	}
-	relax(work, values, r.Iterations)
+	work.relax(values, r.Iterations)
 	rows := slices.Clone(s.rows)
 	for _, w := range work {
 		i := w.vertex
@@ -263,7 +314,7 @@ func (s SkinWeights) DiffuseChain(chain Joint, support string, r WeightRegion, e
 		}
 		v := min(1, max(0, values[i]))
 		desired := [2]float64{1 - v, v}
-		row := make([]Influence, 0, len(s.rows[i])+1)
+		row := make(Influences, 0, len(s.rows[i])+1)
 		for _, a := range s.rows[i] {
 			g := group[a.Joint]
 			if desired[g] > 0 {
@@ -277,7 +328,7 @@ func (s SkinWeights) DiffuseChain(chain Joint, support string, r WeightRegion, e
 		}
 		rows[i] = row
 	}
-	shareWithTwins(work, rows)
+	work.shareWithTwins(rows)
 	s.rows = rows
 	return s, nil
 }
@@ -309,7 +360,7 @@ func (s SkinWeights) Prune(chains []Joint, slots int) (modeling.Mesh, error) {
 			}
 			return 1
 		})
-		var selected []Influence
+		var selected Influences
 		spare := sorted[:0]
 		for _, a := range sorted {
 			g := groups[a.Joint]
@@ -334,7 +385,7 @@ func (s SkinWeights) Prune(chains []Joint, slots int) (modeling.Mesh, error) {
 		}
 		rows[i] = selected
 	}
-	return WriteSkin(s.mesh, rows, slots), nil
+	return rows.Write(s.mesh, slots), nil
 }
 
 func (s SkinWeights) Preview(packed modeling.Mesh, clip Clip, phase, heatScale float64) (modeling.Mesh, error) {
@@ -348,11 +399,11 @@ func (s SkinWeights) Preview(packed modeling.Mesh, clip Clip, phase, heatScale f
 			return packed, fmt.Errorf("preview bind position differs at vertex %d", i)
 		}
 	}
-	posed, err := Pose(packed, s.root, clip, phase)
+	posed, err := s.root.Pose(packed, clip, phase)
 	if err != nil || heatScale <= 0 {
 		return posed, err
 	}
-	matrices := PoseMatrices(s.root, clip, phase)
+	matrices := s.root.PoseMatrices(clip, phase)
 	moved := posed.Float3Attribute(modeling.PositionAttribute)
 	colors := make([]vector3.Float64, len(s.rows))
 	for i, row := range s.rows {

@@ -62,7 +62,7 @@ func (n ApplyNode) Out(out *nodes.StructOutput[modeling.Mesh]) {
 	if n.Weights == nil {
 		return
 	}
-	a, err := Apply(nodes.GetOutputValue(out, n.Base), nodes.GetOutputValues(out, n.Targets), nodes.GetOutputValue(out, n.Weights))
+	a, err := Targets(nodes.GetOutputValues(out, n.Targets)).Apply(nodes.GetOutputValue(out, n.Base), nodes.GetOutputValue(out, n.Weights))
 	out.CaptureError(err)
 	out.Set(a)
 }
@@ -87,7 +87,7 @@ func (n TransferNode) Out(out *nodes.StructOutput[Target]) {
 	if n.Attachment == nil {
 		return
 	}
-	a, err := Transfer(nodes.GetOutputValue(out, n.Target), nodes.GetOutputValue(out, n.Binding), nodes.GetOutputValue(out, n.Attachment))
+	a, err := nodes.GetOutputValue(out, n.Target).Transfer(nodes.GetOutputValue(out, n.Binding), nodes.GetOutputValue(out, n.Attachment))
 	out.CaptureError(err)
 	out.Set(a)
 }
@@ -126,7 +126,7 @@ func (n MirrorNode) Out(out *nodes.StructOutput[Target]) {
 	if n.Target == nil || n.Normal == nil || n.Name == nil {
 		return
 	}
-	target, err := Mirror(nodes.GetOutputValue(out, n.Name), nodes.GetOutputValue(out, n.Target), nodes.TryGetOutputValue(out, n.Origin, vector3.Zero[float64]()), nodes.GetOutputValue(out, n.Normal), nodes.TryGetOutputValue(out, n.MaxDistance, 0.))
+	target, err := nodes.GetOutputValue(out, n.Target).Mirror(nodes.GetOutputValue(out, n.Name), nodes.TryGetOutputValue(out, n.Origin, vector3.Zero[float64]()), nodes.GetOutputValue(out, n.Normal), nodes.TryGetOutputValue(out, n.MaxDistance, 0.))
 	out.CaptureError(err)
 	out.Set(target)
 }

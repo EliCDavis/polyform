@@ -3,72 +3,17 @@ package animation
 import (
 	"fmt"
 	"math"
-	"slices"
 	"sort"
 
 	"github.com/EliCDavis/polyform/math/quaternion"
+	"github.com/EliCDavis/polyform/math/scalar"
 	"github.com/EliCDavis/vector/vector3"
 )
 
 type Curve []Frame[float64]
 
-func Keyframes[T any](times []float64, values []T) ([]Frame[T], error) {
-	if len(times) == 0 || len(times) != len(values) {
-		return nil, fmt.Errorf("expected one value per key time and at least one key")
-	}
-	keys := make([]Frame[T], len(times))
-	for i, t := range times {
-		keys[i] = NewFrame(t, values[i])
-	}
-	if err := validate(keys); err != nil {
-		return nil, err
-	}
-	return keys, nil
-}
-
-func validate[T any](keys []Frame[T]) error {
-	if len(keys) == 0 {
-		return fmt.Errorf("empty track")
-	}
-	for i, k := range keys {
-		if math.IsNaN(k.time) || math.IsInf(k.time, 0) || i > 0 && k.time <= keys[i-1].time {
-			return fmt.Errorf("expected strictly increasing finite times at key %d", i)
-		}
-	}
-	return nil
-}
-
-func Times[T any](tracks ...[]Frame[T]) ([]float64, error) {
-	var times []float64
-	for _, track := range tracks {
-		if err := validate(track); err != nil {
-			return nil, err
-		}
-		for _, k := range track {
-			times = append(times, k.time)
-		}
-	}
-	slices.Sort(times)
-	return slices.Compact(times), nil
-}
-
-// Keys must be nonempty and in time order.
-func Sample[T any](keys []Frame[T], t float64, mix func(T, T, float64) T) T {
-	i := sort.Search(len(keys), func(i int) bool { return keys[i].time >= t })
-	if i == 0 {
-		return keys[0].val
-	}
-	if i == len(keys) {
-		return keys[i-1].val
-	}
-	a, b := keys[i-1], keys[i]
-	return mix(a.val, b.val, (t-a.time)/(b.time-a.time))
-}
-
-func Linear(a, b, t float64) float64 { return a + (b-a)*t }
-
 func (c Curve) Validate() error {
-	if err := validate(c); err != nil {
+	if err := Frames[float64](c).Validate(); err != nil {
 		return err
 	}
 	for i, k := range c {
@@ -79,14 +24,42 @@ func (c Curve) Validate() error {
 	return nil
 }
 
-func (c Curve) At(t float64) float64 { return Sample(c, t, Linear) }
+func (c Curve) At(t float64) float64 { return Frames[float64](c).At(t, scalar.Lerp) }
 
-func Map[A, B any](keys []Frame[A], f func(A) B) []Frame[B] {
-	out := make([]Frame[B], len(keys))
-	for i, k := range keys {
-		out[i] = NewFrame(k.time, f(k.val))
+// c(inner(t))
+func (c Curve) Compose(inner Curve) (Curve, error) {
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("outer: %w", err)
 	}
-	return out
+	if err := inner.Validate(); err != nil {
+		return nil, fmt.Errorf("inner: %w", err)
+	}
+	out := make(Curve, 0, len(inner))
+	for i, a := range inner {
+		out = append(out, NewFrame(a.time, c.At(a.val)))
+		if i+1 == len(inner) {
+			break
+		}
+		b := inner[i+1]
+		if a.val == b.val {
+			continue
+		}
+		low, high := min(a.val, b.val), max(a.val, b.val)
+		first := sort.Search(len(c), func(j int) bool { return c[j].time > low })
+		end := sort.Search(len(c), func(j int) bool { return c[j].time >= high })
+		for j := first; j < end; j++ {
+			k := j
+			if a.val > b.val {
+				k = end - 1 - (j - first)
+			}
+			key := c[k]
+			t := scalar.Lerp(a.time, b.time, (key.time-a.val)/(b.val-a.val))
+			if t > out[len(out)-1].time && t < b.time {
+				out = append(out, NewFrame(t, key.val))
+			}
+		}
+	}
+	return out, nil
 }
 
 func (c Curve) AngleAxis(axis vector3.Float64, from, to float64) ([]Frame[quaternion.Quaternion], error) {
@@ -97,10 +70,17 @@ func (c Curve) AngleAxis(axis vector3.Float64, from, to float64) ([]Frame[quater
 		return nil, fmt.Errorf("rotation needs a nonzero axis")
 	}
 	unit := axis.Normalized()
-	return Map(c, func(v float64) quaternion.Quaternion { return quaternion.FromTheta(Linear(from, to, v), unit) }), nil
+	out := make([]Frame[quaternion.Quaternion], len(c))
+	for i, k := range c {
+		out[i] = NewFrame(k.time, quaternion.FromTheta(scalar.Lerp(from, to, k.val), unit))
+	}
+	return out, nil
 }
 
-// Deprecated: use quaternion.Slerp.
-func Slerp(a, b quaternion.Quaternion, t float64) quaternion.Quaternion {
-	return quaternion.Slerp(a, b, t)
+func (c Curve) Vectors(from, to vector3.Float64) []Frame[vector3.Float64] {
+	out := make([]Frame[vector3.Float64], len(c))
+	for i, k := range c {
+		out[i] = NewFrame(k.time, vector3.Lerp(from, to, k.val))
+	}
+	return out
 }

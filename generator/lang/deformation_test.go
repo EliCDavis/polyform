@@ -18,7 +18,7 @@ func TestDeformationExample(t *testing.T) {
 	testDeformation(t, false)
 }
 
-func TestDeformationUniformDrive(t *testing.T) {
+func TestDeformationUniformCompose(t *testing.T) {
 	testDeformation(t, true)
 }
 
@@ -27,7 +27,7 @@ func testDeformation(t *testing.T, uniform bool) {
 	require.NoError(t, err)
 	source := string(src)
 	if uniform {
-		source = strings.Replace(source, "Response: response)", "Response: response, Duration: 2.0, Samples: 41)", 1)
+		source = strings.Replace(source, "Inner: pulse)", "Inner: pulse, Duration: 2.0, Samples: 41)", 1)
 	}
 	instance, warnings, err := lang.Build(source, config())
 	require.NoError(t, err)

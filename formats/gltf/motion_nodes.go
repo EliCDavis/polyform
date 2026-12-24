@@ -40,7 +40,7 @@ func (n MorphAnimationChannelNode) Out(out *nodes.StructOutput[PolyformAnimation
 		out.CaptureError(fmt.Errorf("model %q has %d morph targets, wire the one to move", model.Name, len(model.MorphTargets)))
 		return
 	}
-	channel, err := MorphChannel(model, target, nodes.GetOutputValue(out, n.Curve))
+	channel, err := model.MorphChannel(target, nodes.GetOutputValue(out, n.Curve))
 	if err != nil {
 		out.CaptureError(err)
 		return
@@ -64,9 +64,8 @@ func (n PivotNode) Out(out *nodes.StructOutput[*PolyformModel]) {
 	if n.Model == nil {
 		return
 	}
-	out.Set(Pivot(
+	out.Set(nodes.GetOutputValue(out, n.Model).Pivot(
 		nodes.TryGetOutputValue(out, n.Name, "Pivot"),
-		nodes.GetOutputValue(out, n.Model),
 		nodes.TryGetOutputValue(out, n.Origin, vector3.Zero[float64]()),
 		nodes.TryGetOutputValue(out, n.Rotation, quaternion.Identity()),
 		nodes.TryGetOutputValue(out, n.Scale, vector3.One[float64]()),
@@ -87,7 +86,8 @@ func (n JoinAnimationsNode) Out(out *nodes.StructOutput[PolyformAnimation]) {
 	if n.Name == nil {
 		return
 	}
-	a, err := JoinAnimations(nodes.GetOutputValue(out, n.Name), nodes.GetOutputValues(out, n.Clips), nodes.TryGetOutputValue(out, n.MergeWithRig, false))
+	joined := PolyformAnimation{Name: nodes.GetOutputValue(out, n.Name), MergeWithRig: nodes.TryGetOutputValue(out, n.MergeWithRig, false)}
+	a, err := joined.Join(nodes.GetOutputValues(out, n.Clips)...)
 	out.CaptureError(err)
 	out.Set(a)
 }

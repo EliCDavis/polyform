@@ -22,11 +22,11 @@ func TestSharedMeshAndIndependentMorphKeys(t *testing.T) {
 	model := &PolyformModel{Mesh: &m, MorphTargets: []morph.Target{a, b}, MorphWeights: []float64{.6, .1}}
 	x := animation.UniformFrames([]float64{0, 1}, 1)
 	y := animation.UniformFrames([]float64{1, 0, 1}, 1)
-	up, err := MorphChannel(model, a, x)
+	up, err := model.MorphChannel(a, x)
 	require.NoError(t, err)
-	out, err := MorphChannel(model, b, y)
+	out, err := model.MorphChannel(b, y)
 	require.NoError(t, err)
-	packed, err := mergeMorphChannels([]PolyformAnimationChannel{out, up})
+	packed, err := PolyformAnimation{Channels: []PolyformAnimationChannel{out, up}}.mergeMorphChannels()
 	require.NoError(t, err)
 	require.Len(t, packed, 1)
 	require.Equal(t, MorphWeightData{0, 1, .5, 0, 1, 1}, packed[0].Sampler.Data)
@@ -64,9 +64,9 @@ func TestUnanimatedMorphsHoldTheModelsWeights(t *testing.T) {
 		{[]float64{.2, .3, .4}, []float64{.2, 0, .4, .2, 1, .4}},
 	} {
 		model.MorphWeights = test.weights
-		ch, err := MorphChannel(model, model.MorphTargets[1], ramp)
+		ch, err := model.MorphChannel(model.MorphTargets[1], ramp)
 		require.NoError(t, err)
-		packed, err := mergeMorphChannels([]PolyformAnimationChannel{ch})
+		packed, err := PolyformAnimation{Channels: []PolyformAnimationChannel{ch}}.mergeMorphChannels()
 		require.NoError(t, err)
 		require.Equal(t, MorphWeightData(test.want), packed[0].Sampler.Data)
 	}
@@ -77,7 +77,7 @@ func TestMorphChannelFollowsTheTargetThroughRenameAndReorder(t *testing.T) {
 	blink := model.MorphTargets[1]
 	model.MorphTargets[0], model.MorphTargets[1] = model.MorphTargets[1], model.MorphTargets[0]
 	model.MorphTargets[0].Name = "renamed"
-	ch, err := MorphChannel(model, blink, animation.UniformFrames([]float64{0, 1}, 1))
+	ch, err := model.MorphChannel(blink, animation.UniformFrames([]float64{0, 1}, 1))
 	require.NoError(t, err)
 	require.Equal(t, 0, ch.Morph)
 }
@@ -86,29 +86,29 @@ func TestMorphChannelRejectsUnknownAndRepeatedTargets(t *testing.T) {
 	ramp := animation.UniformFrames([]float64{0, 1}, 1)
 	model := morphedTriangle(t, "smile")
 	twin := morphedTriangle(t, "smile")
-	_, err := MorphChannel(model, twin.MorphTargets[0], ramp)
+	_, err := model.MorphChannel(twin.MorphTargets[0], ramp)
 	require.ErrorContains(t, err, `"smile" is not one of model "face"'s`)
 
 	model.MorphTargets = append(model.MorphTargets, model.MorphTargets[0])
-	_, err = MorphChannel(model, model.MorphTargets[0], ramp)
+	_, err = model.MorphChannel(model.MorphTargets[0], ramp)
 	require.ErrorContains(t, err, "more than once")
 }
 
 func TestOneClipMovesEachMorphOnce(t *testing.T) {
 	ramp := animation.UniformFrames([]float64{0, 1}, 1)
 	model := morphedTriangle(t, "smile", "blink")
-	smile, err := MorphChannel(model, model.MorphTargets[0], ramp)
+	smile, err := model.MorphChannel(model.MorphTargets[0], ramp)
 	require.NoError(t, err)
-	blink, err := MorphChannel(model, model.MorphTargets[1], ramp)
+	blink, err := model.MorphChannel(model.MorphTargets[1], ramp)
 	require.NoError(t, err)
 	clip := func(channels ...PolyformAnimationChannel) PolyformAnimation {
 		return PolyformAnimation{Name: "clip", Channels: channels}
 	}
 
-	joined, err := JoinAnimations("both", []PolyformAnimation{clip(smile), clip(blink)}, false)
+	joined, err := clip(smile).Join(clip(blink))
 	require.NoError(t, err)
 	require.Len(t, joined.Channels, 2)
-	_, err = JoinAnimations("twice", []PolyformAnimation{clip(smile), clip(smile)}, false)
+	_, err = clip(smile).Join(clip(smile))
 	require.Error(t, err)
 
 	_, err = NewWriterFromScene(PolyformScene{Models: []*PolyformModel{model}, Animations: []PolyformAnimation{clip(smile, smile)}})
@@ -118,18 +118,18 @@ func TestOneClipMovesEachMorphOnce(t *testing.T) {
 func TestSteppedMorphChannelsHoldBetweenKeys(t *testing.T) {
 	model := morphedTriangle(t, "smile", "blink")
 	step := func(i int, values ...float64) PolyformAnimationChannel {
-		ch, err := MorphChannel(model, model.MorphTargets[i], animation.UniformFrames(values, 1))
+		ch, err := model.MorphChannel(model.MorphTargets[i], animation.UniformFrames(values, 1))
 		require.NoError(t, err)
 		ch.Sampler.Interpolation = AnimationSamplerInterpolation_STEP
 		return ch
 	}
 	smile, blink := step(0, 0, 1), step(1, 1, 0, 1)
-	packed, err := mergeMorphChannels([]PolyformAnimationChannel{smile, blink})
+	packed, err := PolyformAnimation{Channels: []PolyformAnimationChannel{smile, blink}}.mergeMorphChannels()
 	require.NoError(t, err)
 	require.Equal(t, MorphWeightData{0, 1, 0, 0, 1, 1}, packed[0].Sampler.Data)
 
 	blink.Sampler.Interpolation = AnimationSamplerInterpolation_LINEAR
-	_, err = mergeMorphChannels([]PolyformAnimationChannel{smile, blink})
+	_, err = PolyformAnimation{Channels: []PolyformAnimationChannel{smile, blink}}.mergeMorphChannels()
 	require.ErrorContains(t, err, "mix interpolations")
 }
 
@@ -138,10 +138,10 @@ func TestJoinUsesIdentityAndRejectsConflicts(t *testing.T) {
 	one := func(target *PolyformModel) PolyformAnimation {
 		return PolyformAnimation{Channels: []PolyformAnimationChannel{{Target: target, TargetPath: AnimationChannelTargetPath_ROTATION}}}
 	}
-	combined, err := JoinAnimations("two", []PolyformAnimation{one(a), one(b)}, false)
+	combined, err := PolyformAnimation{Name: "two"}.Join(one(a), one(b))
 	require.NoError(t, err)
 	require.Len(t, combined.Channels, 2)
-	_, err = JoinAnimations("conflict", []PolyformAnimation{one(a), one(a)}, false)
+	_, err = PolyformAnimation{Name: "conflict"}.Join(one(a), one(a))
 	require.Error(t, err)
 }
 
@@ -149,7 +149,7 @@ func TestPivotKeepsOriginFixed(t *testing.T) {
 	v := vector3.New[float64]
 	point := v(1, 2, 3)
 	leaf := &PolyformModel{Name: "leaf"}
-	pivot := Pivot("arm", leaf, point, quaternion.FromTheta(math.Pi/2, v(0, 0, 1)), v(2, 1, 1))
+	pivot := leaf.Pivot("arm", point, quaternion.FromTheta(math.Pi/2, v(0, 0, 1)), v(2, 1, 1))
 	require.Same(t, leaf, pivot.Children[0].Children[0])
 	transform := func(p vector3.Float64) vector3.Float64 {
 		return pivot.TRS.Transform(pivot.Children[0].TRS.Transform(p))

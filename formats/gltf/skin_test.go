@@ -8,7 +8,6 @@ import (
 	"github.com/EliCDavis/polyform/math/geometry"
 	"github.com/EliCDavis/polyform/modeling/primitives"
 	"github.com/EliCDavis/polyform/modeling/rig"
-	"github.com/EliCDavis/polyform/modeling/rig/animation"
 	"github.com/EliCDavis/vector/vector3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,11 +19,11 @@ func skinnedLimb(t *testing.T) (*gltf.PolyformModel, rig.Joint) {
 		vector3.New(0., 0., -0.9), vector3.New(0., 0., 0.), vector3.New(0., 0., 0.9),
 	}, false)))
 	require.NoError(t, err)
-	limb, err = animation.AnimateChain(limb, rig.Clip{Name: "bend", Duration: 2}, []float64{0, 0.5, 0}, vector3.Up[float64](), 0)
+	limb, err = limb.AnimateChain(rig.Clip{Name: "bend", Duration: 2}, []float64{0, 0.5, 0}, vector3.Up[float64](), 0)
 	require.NoError(t, err)
 
 	box := primitives.Cube{Width: 0.4, Height: 0.4, Depth: 2, Dimensions: 4}.Welded()
-	box, err = rig.BindGeodesic(box, limb, rig.GeodesicParams{VoxelSize: 0.1, MaxInfluences: 4})
+	box, err = rig.GeodesicBinder{VoxelSize: 0.1, MaxInfluences: 4}.Bind(box, limb)
 	require.NoError(t, err)
 	return &gltf.PolyformModel{Name: "limb", Mesh: &box, Skeleton: &limb}, limb
 }

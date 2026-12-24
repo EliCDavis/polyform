@@ -22,7 +22,8 @@ func (t Target) Is(other Target) bool {
 	return len(t.Positions) > 0 && len(other.Positions) > 0 && &t.Positions[0] == &other.Positions[0]
 }
 
-func sameTopology(a, b modeling.Mesh) error {
+func (t Target) sameTopology(b modeling.Mesh) error {
+	a := t.base
 	if !a.HasFloat3Attribute(modeling.PositionAttribute) || !b.HasFloat3Attribute(modeling.PositionAttribute) {
 		return fmt.Errorf("both morph meshes need positions")
 	}
@@ -52,7 +53,8 @@ func sameTopology(a, b modeling.Mesh) error {
 }
 
 func Between(name string, base, shape modeling.Mesh) (Target, error) {
-	if err := sameTopology(base, shape); err != nil {
+	t := Target{Name: name, base: base}
+	if err := t.sameTopology(shape); err != nil {
 		return Target{}, err
 	}
 	diff := func(key string) []vector3.Float64 {
@@ -63,7 +65,7 @@ func Between(name string, base, shape modeling.Mesh) (Target, error) {
 		}
 		return d
 	}
-	t := Target{Name: name, base: base, Positions: diff(modeling.PositionAttribute)}
+	t.Positions = diff(modeling.PositionAttribute)
 	if base.HasFloat3Attribute(modeling.NormalAttribute) && shape.HasFloat3Attribute(modeling.NormalAttribute) {
 		t.Normals = diff(modeling.NormalAttribute)
 	}
@@ -71,7 +73,7 @@ func Between(name string, base, shape modeling.Mesh) (Target, error) {
 }
 
 func (t Target) Validate(base modeling.Mesh) error {
-	if err := sameTopology(t.base, base); err != nil {
+	if err := t.sameTopology(base); err != nil {
 		return err
 	}
 	if len(t.Positions) != base.Float3Attribute(modeling.PositionAttribute).Len() || t.Normals != nil && (len(t.Normals) != len(t.Positions) || !base.HasFloat3Attribute(modeling.NormalAttribute)) {
@@ -104,7 +106,58 @@ func (t Target) Mask(weight func(vector3.Float64) float64) Target {
 	return out
 }
 
-func Apply(base modeling.Mesh, targets []Target, weights []float64) (modeling.Mesh, error) {
+func (t Target) Mirror(name string, origin, normal vector3.Float64, maxDistance float64) (Target, error) {
+	if !(normal.LengthSquared() > 0) || math.IsInf(normal.LengthSquared(), 0) {
+		return Target{}, fmt.Errorf("invalid mirror normal")
+	}
+	if err := t.Validate(t.base); err != nil {
+		return Target{}, err
+	}
+	axis := normal.Normalized()
+	points := make([]vector3.Float64, len(t.Positions))
+	t.base.ScanFloat3Attribute(modeling.PositionAttribute, func(i int, p vector3.Float64) { points[i] = origin.Add(p.Sub(origin).Reflect(axis)) })
+	b, err := surface.Bind(t.base, points, maxDistance)
+	if err != nil {
+		return Target{}, err
+	}
+	sample := func(d []vector3.Float64) []vector3.Float64 {
+		if d == nil {
+			return nil
+		}
+		result := make([]vector3.Float64, len(points))
+		for i := range result {
+			s := b.Sample(i)
+			var delta vector3.Float64
+			for k, j := range s.Vertices {
+				delta = delta.Add(d[j].Scale(s.Weights[k]))
+			}
+			result[i] = delta.Reflect(axis)
+		}
+		return result
+	}
+	return Target{Name: name, base: t.base, Positions: sample(t.Positions), Normals: sample(t.Normals)}, nil
+}
+
+func (t Target) Transfer(b surface.Binding, attachment modeling.Mesh) (Target, error) {
+	if !attachment.HasFloat3Attribute(modeling.PositionAttribute) || b.Len() != attachment.Float3Attribute(modeling.PositionAttribute).Len() {
+		return Target{}, fmt.Errorf("attachment vertex count changed")
+	}
+	shape, err := Targets{t}.Apply(t.base, []float64{1})
+	if err != nil {
+		return Target{}, err
+	}
+	points, err := b.Evaluate(shape)
+	if err != nil {
+		return Target{}, err
+	}
+	out, err := Between(t.Name, attachment, attachment.SetFloat3Attribute(modeling.PositionAttribute, points))
+	out.Normals = nil
+	return out, err
+}
+
+type Targets []Target
+
+func (targets Targets) Apply(base modeling.Mesh, weights []float64) (modeling.Mesh, error) {
 	if len(targets) != len(weights) {
 		return modeling.Mesh{}, fmt.Errorf("expected %d morph weights, got %d", len(targets), len(weights))
 	}
@@ -141,21 +194,4 @@ func Apply(base modeling.Mesh, targets []Target, weights []float64) (modeling.Me
 		})
 	}
 	return result, nil
-}
-
-func Transfer(t Target, b surface.Binding, attachment modeling.Mesh) (Target, error) {
-	if !attachment.HasFloat3Attribute(modeling.PositionAttribute) || b.Len() != attachment.Float3Attribute(modeling.PositionAttribute).Len() {
-		return Target{}, fmt.Errorf("attachment vertex count changed")
-	}
-	shape, err := Apply(t.base, []Target{t}, []float64{1})
-	if err != nil {
-		return Target{}, err
-	}
-	points, err := b.Evaluate(shape)
-	if err != nil {
-		return Target{}, err
-	}
-	out, err := Between(t.Name, attachment, attachment.SetFloat3Attribute(modeling.PositionAttribute, points))
-	out.Normals = nil
-	return out, err
 }

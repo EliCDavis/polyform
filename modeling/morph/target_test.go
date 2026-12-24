@@ -18,11 +18,11 @@ func TestMirror(t *testing.T) {
 		return p
 	}))
 	require.NoError(t, err)
-	mirrored, err := Mirror("right", target, v(0, 0, 0), v(1, 0, 0), .001)
+	mirrored, err := target.Mirror("right", v(0, 0, 0), v(1, 0, 0), .001)
 	require.NoError(t, err)
 	require.Equal(t, v(1, 1, 1), mirrored.Positions[1])
 	require.Equal(t, v(0, 0, 0), mirrored.Positions[0])
-	_, err = Mirror("bad", target, v(3, 0, 0), v(1, 0, 0), .001)
+	_, err = target.Mirror("bad", v(3, 0, 0), v(1, 0, 0), .001)
 	require.Error(t, err)
 }
 

@@ -39,7 +39,7 @@ func (n LayerRotationNode) Out(out *nodes.StructOutput[[]Frame[quaternion.Quater
 	if n.Base == nil || n.Overlay == nil || n.Duration == nil {
 		return
 	}
-	a, err := LayerRotation(nodes.GetOutputValue(out, n.Base), nodes.GetOutputValue(out, n.Overlay), nodes.TryGetOutputValue(out, n.Layer, Layer{}), nodes.GetOutputValue(out, n.Duration), nodes.TryGetOutputValue(out, n.Samples, 33))
+	a, err := nodes.TryGetOutputValue(out, n.Layer, Layer{}).RotationFrames(nodes.GetOutputValue(out, n.Base), nodes.GetOutputValue(out, n.Overlay), nodes.GetOutputValue(out, n.Duration), nodes.TryGetOutputValue(out, n.Samples, 33))
 	out.CaptureError(err)
 	out.Set(a)
 }

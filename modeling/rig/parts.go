@@ -17,13 +17,13 @@ type Part struct {
 	Chain Joint
 }
 
-type PartsParams struct {
+type PartsBinder struct {
 	Parts         []Part
 	Blend         float64
 	MaxInfluences int
 }
 
-func BindParts(m modeling.Mesh, skeleton Joint, p PartsParams) (modeling.Mesh, error) {
+func (p PartsBinder) Bind(m modeling.Mesh, skeleton Joint) (modeling.Mesh, error) {
 	if !m.HasFloat3Attribute(modeling.PositionAttribute) {
 		return m, errors.New("mesh has no positions to bind")
 	}
@@ -31,8 +31,8 @@ func BindParts(m modeling.Mesh, skeleton Joint, p PartsParams) (modeling.Mesh, e
 		return m, errors.New("binding by part needs at least one part")
 	}
 
-	joints, parents := skeleton.Flatten()
-	deforms := deforming(joints, parents)
+	joints, _ := skeleton.Flatten()
+	deforms := skeleton.deforming()
 	byName := make(map[string]int, len(joints))
 	for i, joint := range joints {
 		byName[joint.Name] = i
@@ -59,9 +59,9 @@ func BindParts(m modeling.Mesh, skeleton Joint, p PartsParams) (modeling.Mesh, e
 	}
 
 	positions := m.Float3Attribute(modeling.PositionAttribute)
-	influences := make([][]Influence, positions.Len())
+	skin := make(Skin, positions.Len())
 	shares := make([]float64, len(p.Parts))
-	for v := range influences {
+	for v := range skin {
 		position := positions.At(v)
 
 		nearest := 0
@@ -85,15 +85,15 @@ func BindParts(m modeling.Mesh, skeleton Joint, p PartsParams) (modeling.Mesh, e
 			if share == 0 {
 				continue
 			}
-			distances := make([]float64, len(partJoints[i]))
+			distances := make(jointDistances, len(partJoints[i]))
 			for j, joint := range partJoints[i] {
-				distances[j] = boneDistance(joints[joint], position)
+				distances[j] = jointDistance{joint, joints[joint].boneDistance(position)}
 			}
-			for _, influence := range limit(falloff(partJoints[i], distances, 1e-9, chainPower), len(distances)) {
-				influences[v] = addInfluence(influences[v], influence.Joint, influence.Weight*share/total)
+			for _, influence := range distances.influences(1e-9, chainPower).limit(len(distances)) {
+				skin[v] = skin[v].add(influence.Joint, influence.Weight*share/total)
 			}
 		}
 	}
 
-	return WriteSkin(m, influences, p.MaxInfluences), nil
+	return skin.Write(m, p.MaxInfluences), nil
 }
