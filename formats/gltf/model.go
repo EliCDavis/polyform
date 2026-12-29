@@ -70,14 +70,41 @@ type PolyformModel struct {
 	// If flag is not set, populating this list will cause the scene writing to fail.
 	GpuInstances []trs.TRS
 
-	// The mesh must carry Joint and Weight attributes.
+	// The mesh must carry Joint and Weight attributes. Descendants that carry
+	// them and have no Skeleton of their own are skinned to this one.
 	Skeleton *rig.Joint
+
+	// Matched by name to a joint of the parent's Skeleton, which this model
+	// then moves with. TRS places it where it sits at rest.
+	Joint *rig.Joint
 
 	// Emitted from this model's node, so it follows the model's transform.
 	// GpuInstances do not repeat it.
 	Light *KHR_LightsPunctual
 
 	Children []*PolyformModel
+}
+
+func (m *PolyformModel) AttachedJoint(child *PolyformModel) (int, error) {
+	if m.Skeleton == nil {
+		return -1, fmt.Errorf("model %q moves with joint %q, but its parent %q has no skeleton", child.Name, child.Joint.Name, m.Name)
+	}
+	joints, _ := m.Skeleton.Flatten()
+	index := slices.IndexFunc(joints, func(j rig.Joint) bool { return j.Name == child.Joint.Name })
+	if index < 0 {
+		return -1, fmt.Errorf("model %q moves with joint %q, which the skeleton of %q does not have", child.Name, child.Joint.Name, m.Name)
+	}
+	return index, nil
+}
+
+func (m *PolyformModel) BoundSkeleton(inherited *rig.Joint) *rig.Joint {
+	if m.Skeleton != nil {
+		return m.Skeleton
+	}
+	if m.Mesh != nil && m.Mesh.HasFloat4Attribute(modeling.JointAttribute) && m.Mesh.HasFloat4Attribute(modeling.WeightAttribute) {
+		return inherited
+	}
+	return nil
 }
 
 func (m *PolyformModel) morphIndex(target morph.Target) (int, error) {

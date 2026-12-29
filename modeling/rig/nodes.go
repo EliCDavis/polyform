@@ -16,6 +16,7 @@ func init() {
 	factory := &refutil.TypeFactory{}
 
 	refutil.RegisterType[nodes.Struct[JointChainNode]](factory)
+	refutil.RegisterType[nodes.Struct[SelectJointNode]](factory)
 	refutil.RegisterType[nodes.Struct[AttachNode]](factory)
 	refutil.RegisterType[nodes.Struct[MirrorSkeletonNode]](factory)
 	refutil.RegisterType[nodes.Struct[SkeletonFramesNode]](factory)
@@ -56,6 +57,25 @@ func (n JointChainNode) Out(out *nodes.StructOutput[Joint]) {
 	)
 	out.CaptureError(err)
 	out.Set(chain)
+}
+
+type SelectJointNode struct {
+	Chain nodes.Output[Joint]
+	Index nodes.Output[int]
+}
+
+func (SelectJointNode) Description() string {
+	return "One joint of a chain, with everything below it."
+}
+
+func (n SelectJointNode) Out(out *nodes.StructOutput[Joint]) {
+	if n.Chain == nil {
+		out.CaptureError(nodes.NilInputError{Input: n.Chain})
+		return
+	}
+	joint, err := nodes.GetOutputValue(out, n.Chain).At(nodes.GetOutputValue(out, n.Index))
+	out.CaptureError(err)
+	out.Set(joint)
 }
 
 type AttachNode struct {

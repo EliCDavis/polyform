@@ -55,6 +55,10 @@ func (q Quaternion) Rotate(v vector3.Float64) vector3.Float64 {
 		Add(q.v.Cross(v).Scale(2.0 * q.w))
 }
 
+func (q Quaternion) Conjugate() Quaternion {
+	return New(q.v.Flip(), q.w)
+}
+
 func (q Quaternion) Dot(o Quaternion) float64 {
 	return q.v.Dot(o.v) + (q.w * o.w)
 }

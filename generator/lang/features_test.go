@@ -687,6 +687,24 @@ out := Producer(Name: "x", Manifest: gltf.Manifest(Models: [gltf.Model(Mesh: cub
 	assert.Equal(t, 3, evaluate(t, instance, "folded", "Value"))
 }
 
+func TestRoundingInsideAnIntegerUseStaysAnInteger(t *testing.T) {
+	src := `
+graph Pick(Steps int = 4) (Clamped []float64, Capped []float64) {
+	P := sequence.Linear(Start: 0.0, End: 3.0, Samples: Steps)
+	u := sequence.Linear(Start: -0.5, End: 4.5, Samples: 3)
+	Clamped = P[clamp(floor(u), 0, Steps - 1)]
+	Capped = P[min(max(ceil(u), 0), Steps - 1)]
+}
+p := Pick()
+out := Producer(Name: "x", Manifest: gltf.Manifest(Models: [arrays.Spread(Array: gltf.Model(Mesh: primitives.Cube(Width: p.Clamped, Height: p.Capped)))]))
+`
+	instance, warnings, err := lang.Build(src, config())
+	require.NoError(t, err)
+	assert.Empty(t, warnings)
+	assert.Equal(t, []float64{0, 2, 3}, evaluate(t, instance, "p", "Clamped"))
+	assert.Equal(t, []float64{0, 2, 3}, evaluate(t, instance, "p", "Capped"))
+}
+
 func TestConditionalPicksABranch(t *testing.T) {
 	src := `
 graph Pick(On bool, A float64 = 1.0) (Out float64, Shape modeling.Mesh) {

@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"io"
 	"math"
+	"slices"
 
 	"github.com/EliCDavis/bitlib"
 	"github.com/EliCDavis/iter"
@@ -54,6 +55,7 @@ type Writer struct {
 	skins      []Skin
 	animations []Animation
 	rigClips   map[rig.Clip]int
+	pinned     map[*PolyformModel]error
 
 	textures []Texture
 	images   []Image
@@ -494,6 +496,9 @@ func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) e
 		if _, ok := w.modelIndices[ch.Target]; !ok {
 			return fmt.Errorf("animation %q moves model %q, which is not in the scene", animation.Name, ch.Target.Name)
 		}
+		if err := w.pinned[ch.Target]; err != nil && ch.TargetPath != AnimationChannelTargetPath_WEIGHTS {
+			return fmt.Errorf("animation %q: %w", animation.Name, err)
+		}
 	}
 	var match *Animation
 	if animation.MergeWithRig {
@@ -541,6 +546,7 @@ func (w *Writer) writeAnimation(animation PolyformAnimation, rigs []Animation) e
 func (w *Writer) AddScene(scene PolyformScene) error {
 	rigStart := len(w.animations)
 	w.rigClips = make(map[rig.Clip]int)
+	w.pinned = make(map[*PolyformModel]error)
 
 	sceneNodes := make([]GltfId, 0)
 
@@ -550,9 +556,12 @@ func (w *Writer) AddScene(scene PolyformScene) error {
 		if child == nil {
 			continue
 		}
+		if child.Joint != nil {
+			return fmt.Errorf("model %q moves with joint %q, but it has no parent with a skeleton", child.Name, child.Joint.Name)
+		}
 		switch w.Options.GpuInstancingStrategy {
 		case WriterInstancingStrategy_Collapse:
-			if canCollapseIntoInstance(child) {
+			if child.Skeleton == nil && child.Joint == nil && canCollapseIntoInstance(child) {
 				meshIndex, err := w.getOrAddMeshIndex(child)
 				if err != nil {
 					return err
@@ -566,14 +575,14 @@ func (w *Writer) AddScene(scene PolyformScene) error {
 		case WriterInstancingStrategy_Expand:
 			if len(child.GpuInstances) > 0 {
 				for _, instance := range child.GpuInstances {
-					id, err := w.addModel(child, &instance)
+					id, err := w.addModel(child, &instance, heldSkeleton{})
 					if err != nil {
 						return fmt.Errorf("unable to add model[%d] %q to scene: %w", i, child.Name, err)
 					}
 					sceneNodes = append(sceneNodes, *id)
 				}
 			} else {
-				id, err := w.addModel(child, nil)
+				id, err := w.addModel(child, nil, heldSkeleton{})
 				if err != nil {
 					return fmt.Errorf("unable to add model[%d] %q to scene: %w", i, child.Name, err)
 				}
@@ -581,7 +590,7 @@ func (w *Writer) AddScene(scene PolyformScene) error {
 			}
 
 		case WriterInstancingStrategy_Default:
-			id, err := w.addModel(child, nil)
+			id, err := w.addModel(child, nil, heldSkeleton{})
 			if err != nil {
 				return fmt.Errorf("unable to add model[%d] %q to scene: %w", i, child.Name, err)
 			}
@@ -610,7 +619,7 @@ func (w *Writer) AddScene(scene PolyformScene) error {
 				}
 			}
 
-			childeNodeIndex, err := w.addModel(child, nil)
+			childeNodeIndex, err := w.addModel(child, nil, heldSkeleton{})
 			if err != nil {
 				return fmt.Errorf("error adding scene node %q: %w", child.Name, err)
 			}
@@ -783,11 +792,11 @@ func (w *Writer) writeMorphs(m *PolyformModel) ([]map[string]GltfId, Extra, erro
 }
 
 func canCollapseChildIntoParentAsInstance(parent, child *PolyformModel) bool {
-	return len(child.MorphWeights) == 0 && len(child.MorphTargets) == 0 && len(parent.MorphTargets) == 0 && len(child.Children) == 0 && child.Mesh == parent.Mesh && child.Material == parent.Material && child.Skeleton == nil
+	return len(child.MorphWeights) == 0 && len(child.MorphTargets) == 0 && len(parent.MorphTargets) == 0 && len(child.Children) == 0 && child.Mesh == parent.Mesh && child.Material == parent.Material
 }
 
 func canCollapseIntoInstance(model *PolyformModel) bool {
-	return len(model.MorphWeights) == 0 && len(model.MorphTargets) == 0 && len(model.Children) == 0 && model.Mesh != nil && model.Mesh.PrimitiveCount() > 0 && model.Skeleton == nil
+	return len(model.MorphWeights) == 0 && len(model.MorphTargets) == 0 && len(model.Children) == 0 && model.Mesh != nil && model.Mesh.PrimitiveCount() > 0
 }
 
 func (w *Writer) addExtGpuInstancing(positions, scales []vector3.Float64, rotations []vector4.Float64) ExtGpuInstancing {
@@ -809,7 +818,83 @@ func (w *Writer) addExtGpuInstancing(positions, scales []vector3.Float64, rotati
 	return instances
 }
 
-func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS) (nodeId *GltfId, err error) {
+type heldSkeleton struct {
+	holder *PolyformModel
+	skin   GltfId
+	below  []*PolyformModel
+
+	attached *PolyformModel
+}
+
+func (h heldSkeleton) skeleton() *rig.Joint {
+	if h.holder == nil {
+		return nil
+	}
+	return h.holder.Skeleton
+}
+
+func (h heldSkeleton) through(model *PolyformModel) heldSkeleton {
+	h.below = append(slices.Clip(h.below), model)
+	if model.Joint != nil {
+		h.attached = model
+	}
+	return h
+}
+
+// glTF ignores the transform of a skinned mesh's node, so nothing between it and the joints may move.
+func (h heldSkeleton) pin(w *Writer, skinned *PolyformModel) error {
+	if h.attached != nil {
+		return fmt.Errorf("model %q is skinned to the skeleton of %q, so %q can not also move with one of its joints", skinned.Name, h.holder.Name, h.attached.Name)
+	}
+	for _, model := range h.below {
+		err := fmt.Errorf("model %q is skinned to the skeleton of %q, so %q can not move on its own; move %q", skinned.Name, h.holder.Name, model.Name, h.holder.Name)
+		if len(model.GpuInstances) > 0 || model.TRS != nil && *model.TRS != trs.Identity() {
+			return err
+		}
+		w.pinned[model] = err
+	}
+	return nil
+}
+
+func (w *Writer) addChild(node *Node, parent, child *PolyformModel, transform *trs.TRS, held heldSkeleton) error {
+	if child.Joint == nil {
+		id, err := w.addModel(child, transform, held)
+		if err != nil {
+			return err
+		}
+		node.Children = append(node.Children, *id)
+		return nil
+	}
+
+	joint, err := parent.AttachedJoint(child)
+	if err != nil {
+		return err
+	}
+	joints, _ := parent.Skeleton.Flatten()
+	unrest, err := trs.FromMatrix(joints[joint].Rest.Inverse())
+	if err != nil {
+		return fmt.Errorf("joint %q: glTF nodes can not hold the inverse of its rest pose: %w", child.Joint.Name, err)
+	}
+	id, err := w.addModel(child, transform, held)
+	if err != nil {
+		return err
+	}
+
+	// The child keeps its own node: its animations replace that node's transform.
+	translation, rotation, scale := unrest.Position().ToFixedArr(), unrest.Rotation().ToArr(), unrest.Scale().ToFixedArr()
+	jointNode := &w.nodes[w.skins[held.skin].Joints[joint]]
+	jointNode.Children = append(jointNode.Children, len(w.nodes))
+	w.nodes = append(w.nodes, Node{
+		Name:        child.Name + " on " + child.Joint.Name,
+		Translation: &translation,
+		Rotation:    &rotation,
+		Scale:       &scale,
+		Children:    []GltfId{*id},
+	})
+	return nil
+}
+
+func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS, held heldSkeleton) (nodeId *GltfId, err error) {
 
 	node := Node{
 		Name: model.Name,
@@ -870,6 +955,17 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 		return nil, err
 	}
 
+	var jointRoot GltfId
+	if model.Skeleton != nil {
+		held = heldSkeleton{holder: model}
+		held.skin, jointRoot, err = w.addSkin(*model.Skeleton)
+		if err != nil {
+			return nil, fmt.Errorf("model %q: %w", model.Name, err)
+		}
+	} else {
+		held = held.through(model)
+	}
+
 	positions := make([]vector3.Float64, 0, len(model.GpuInstances))
 	rotations := make([]vector4.Float64, 0, len(model.GpuInstances))
 	scales := make([]vector3.Float64, 0, len(model.GpuInstances))
@@ -882,9 +978,10 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 
 	node.Children = make([]GltfId, 0, len(model.Children))
 	childInstanceGroups := make(instancesCachce)
+	written := make([]bool, len(model.Children))
 
 	for i, child := range model.Children {
-		if w.Options.GpuInstancingStrategy == WriterInstancingStrategy_Collapse {
+		if w.Options.GpuInstancingStrategy == WriterInstancingStrategy_Collapse && child.Joint == nil && child.BoundSkeleton(held.skeleton()) == nil {
 			if canCollapseChildIntoParentAsInstance(model, child) {
 
 				childTRS := trs.Identity()
@@ -925,20 +1022,17 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 
 		if w.Options.GpuInstancingStrategy == WriterInstancingStrategy_Expand && len(child.GpuInstances) > 0 {
 			for _, instance := range child.GpuInstances {
-				childeNodeIndex, err := w.addModel(child, &instance)
-				if err != nil {
+				if err := w.addChild(&node, model, child, &instance, held); err != nil {
 					return nil, fmt.Errorf("error adding %q %d child %q: %w", model.Name, i, child.Name, err)
 				}
-				node.Children = append(node.Children, *childeNodeIndex)
 			}
 			continue
 		}
 
-		childeNodeIndex, err := w.addModel(child, nil)
-		if err != nil {
+		if err := w.addChild(&node, model, child, nil, held); err != nil {
 			return nil, fmt.Errorf("error adding %q %d child %q: %w", model.Name, i, child.Name, err)
 		}
-		node.Children = append(node.Children, *childeNodeIndex)
+		written[i] = true
 	}
 
 	if model.Light != nil {
@@ -962,6 +1056,9 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 
 		// Write all children that weren't instanced
 		for i, child := range model.Children {
+			if written[i] {
+				continue
+			}
 			if child.Mesh != nil {
 				meshIndex, err := w.getOrAddMeshIndex(child)
 				if err != nil {
@@ -972,7 +1069,7 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 				}
 			}
 
-			childeNodeIndex, err := w.addModel(child, nil)
+			childeNodeIndex, err := w.addModel(child, nil, held)
 			if err != nil {
 				return nil, fmt.Errorf("error adding %q %d child %q: %w", model.Name, i, child.Name, err)
 			}
@@ -1002,20 +1099,21 @@ func (w *Writer) addModel(model *PolyformModel, parentTransformOverride *trs.TRS
 		}
 	}
 
-	if model.Skeleton != nil && node.Mesh != nil {
+	if skeleton := model.BoundSkeleton(held.skeleton()); skeleton != nil && node.Mesh != nil {
 		weights, err := rig.ReadSkin(*model.Mesh)
 		if err == nil {
-			err = weights.Validate(model.Skeleton.Count())
+			err = weights.Validate(skeleton.Count())
 		}
 		if err != nil {
 			return nil, fmt.Errorf("model %q: %w", model.Name, err)
 		}
-		skin, root, err := w.addSkin(*model.Skeleton)
-		if err != nil {
-			return nil, fmt.Errorf("model %q: %w", model.Name, err)
+		if err := held.pin(w, model); err != nil {
+			return nil, err
 		}
-		node.Skin = &skin
-		node.Children = append(node.Children, root)
+		node.Skin = &held.skin
+	}
+	if model.Skeleton != nil {
+		node.Children = append(node.Children, jointRoot)
 	}
 
 	index := len(w.nodes)
@@ -1285,7 +1383,7 @@ func (w *Writer) addSkin(skeleton rig.Joint) (skin GltfId, root GltfId, err erro
 	skin = len(w.skins)
 	w.skins = append(w.skins, Skin{
 		Joints:              jointNodes,
-		InverseBindMatrices: inverseBinds,
+		InverseBindMatrices: &inverseBinds,
 	})
 
 	for _, clip := range skeleton.Clips() {

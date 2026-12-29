@@ -143,6 +143,14 @@ func (j Joint) Flatten() (joints []Joint, parents []int) {
 	return joints, parents
 }
 
+func (j Joint) At(index int) (Joint, error) {
+	joints, _ := j.Flatten()
+	if index < 0 || index >= len(joints) {
+		return Joint{}, fmt.Errorf("no joint %d in %q, which has %d", index, j.Name, len(joints))
+	}
+	return joints[index], nil
+}
+
 func (j Joint) Count() int {
 	count := 1
 	for _, child := range j.Children {
@@ -206,6 +214,32 @@ func (j Joint) AddTrack(track Track) (Joint, error) {
 	return j, nil
 }
 
+// Tracks are keyed by joint index, in Flatten order.
+func (j Joint) AddTracks(tracks map[int]Track) (Joint, error) {
+	next := 0
+	return j.addTracks(tracks, &next)
+}
+
+func (j Joint) addTracks(tracks map[int]Track, next *int) (Joint, error) {
+	track, ok := tracks[*next]
+	*next++
+	out := j
+	if ok {
+		var err error
+		if out, err = j.AddTrack(track); err != nil {
+			return j, err
+		}
+	}
+	out.Children = make([]Joint, len(j.Children))
+	for i, child := range j.Children {
+		var err error
+		if out.Children[i], err = child.addTracks(tracks, next); err != nil {
+			return j, err
+		}
+	}
+	return out, nil
+}
+
 func (j Joint) Clips() []Clip {
 	var clips []Clip
 	joints, _ := j.Flatten()
@@ -249,20 +283,24 @@ func (j Joint) LocalMatrices() []mat.Matrix4x4 {
 	return locals
 }
 
-func (j Joint) PoseMatrices(clip Clip, phase float64) []mat.Matrix4x4 {
+func (j Joint) WorldMatrices(clip Clip, time float64) []mat.Matrix4x4 {
 	joints, parents := j.Flatten()
-	locals := j.LocalMatrices()
-	world := make([]mat.Matrix4x4, len(joints))
-	skin := make([]mat.Matrix4x4, len(joints))
+	world := j.LocalMatrices()
 	for i, joint := range joints {
-		world[i] = locals[i]
 		if track, ok := joint.Track(clip); ok {
-			world[i] = world[i].Multiply(track.At(phase * clip.Duration).Matrix())
+			world[i] = world[i].Multiply(track.At(time).Matrix())
 		}
 		if parents[i] >= 0 {
 			world[i] = world[parents[i]].Multiply(world[i])
 		}
-		skin[i] = world[i].Multiply(joint.Rest.Inverse())
+	}
+	return world
+}
+
+func (j Joint) PoseMatrices(clip Clip, phase float64) []mat.Matrix4x4 {
+	skin := j.WorldMatrices(clip, phase*clip.Duration)
+	for i, rest := range j.Frames() {
+		skin[i] = skin[i].Multiply(rest.Inverse())
 	}
 	return skin
 }
