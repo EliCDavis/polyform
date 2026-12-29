@@ -2,10 +2,15 @@ package gltf_test
 
 import (
 	"bytes"
+	"io"
+	"slices"
 	"testing"
 
 	"github.com/EliCDavis/polyform/formats/gltf"
 	"github.com/EliCDavis/polyform/math/geometry"
+	"github.com/EliCDavis/polyform/math/mat"
+	"github.com/EliCDavis/polyform/math/quaternion"
+	"github.com/EliCDavis/polyform/math/trs"
 	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/modeling/motion"
 	"github.com/EliCDavis/polyform/modeling/primitives"
@@ -39,9 +44,10 @@ func TestWrite_SkeletonBecomesASkinWithItsJointsUnderTheModel(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, doc.Skins, 1)
+	require.NotNil(t, doc.Skins[0].InverseBindMatrices)
 	require.Len(t, doc.Skins[0].Joints, 3)
-	assert.Equal(t, gltf.AccessorType_MAT4, doc.Accessors[doc.Skins[0].InverseBindMatrices].Type)
-	assert.Equal(t, 3, doc.Accessors[doc.Skins[0].InverseBindMatrices].Count)
+	assert.Equal(t, gltf.AccessorType_MAT4, doc.Accessors[*doc.Skins[0].InverseBindMatrices].Type)
+	assert.Equal(t, 3, doc.Accessors[*doc.Skins[0].InverseBindMatrices].Count)
 
 	root := doc.Skins[0].Joints[0]
 	assert.Equal(t, "limb.0", doc.Nodes[root].Name)
@@ -190,4 +196,278 @@ func TestWrite_SkeletonWithoutSkinWeightsFails(t *testing.T) {
 	var buf bytes.Buffer
 	err := gltf.WriteText(gltf.PolyformScene{Models: []*gltf.PolyformModel{model}}, &buf, nil)
 	assert.ErrorContains(t, err, "skin weights")
+}
+
+func writtenDocument(t *testing.T, scene gltf.PolyformScene, options *gltf.WriterOptions) *gltf.Gltf {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, gltf.WriteText(scene, &buf, options))
+	doc, err := gltf.ParseGLTF(&buf)
+	require.NoError(t, err)
+	return doc
+}
+
+func namedNode(t *testing.T, doc *gltf.Gltf, name string) gltf.Node {
+	t.Helper()
+	for _, node := range doc.Nodes {
+		if node.Name == name {
+			return node
+		}
+	}
+	t.Fatalf("no node named %q", name)
+	return gltf.Node{}
+}
+
+func TestWrite_DescendantsAreSkinnedToTheirAncestorsSkeleton(t *testing.T) {
+	limb, skeleton := skinnedLimb(t)
+	hat := primitives.Cube{Width: 1, Height: 1, Depth: 1}.Welded()
+	placed := trs.Position(vector3.New(1., 2., 3.))
+	doc := writtenDocument(t, gltf.PolyformScene{Models: []*gltf.PolyformModel{{
+		Name:     "cat",
+		Skeleton: &skeleton,
+		TRS:      &placed,
+		Children: []*gltf.PolyformModel{
+			{Name: "body", Mesh: limb.Mesh},
+			{Name: "face", Children: []*gltf.PolyformModel{{Name: "eyes", Mesh: limb.Mesh}}},
+			{Name: "hat", Mesh: &hat, TRS: &placed},
+		},
+	}}}, nil)
+
+	require.Len(t, doc.Skins, 1)
+	require.NotNil(t, doc.Skins[0].InverseBindMatrices)
+	require.Len(t, doc.Animations, 1)
+	assert.Len(t, doc.Animations[0].Channels, 2)
+	for _, name := range []string{"body", "eyes"} {
+		node := namedNode(t, doc, name)
+		require.NotNil(t, node.Skin, name)
+		assert.Equal(t, 0, *node.Skin)
+		assert.NotContains(t, node.Children, doc.Skins[0].Joints[0])
+	}
+	assert.Nil(t, namedNode(t, doc, "hat").Skin)
+	assert.Nil(t, namedNode(t, doc, "cat").Skin)
+	assert.Contains(t, namedNode(t, doc, "cat").Children, doc.Skins[0].Joints[0])
+}
+
+func TestWrite_AChildsOwnSkeletonReplacesTheInheritedOne(t *testing.T) {
+	limb, skeleton := skinnedLimb(t)
+	own, err := rig.Chain("own", skeleton.Frames())
+	require.NoError(t, err)
+	placed := trs.Position(vector3.New(1., 0., 0.))
+	doc := writtenDocument(t, gltf.PolyformScene{Models: []*gltf.PolyformModel{{
+		Name:     "body",
+		Mesh:     limb.Mesh,
+		Skeleton: &skeleton,
+		Children: []*gltf.PolyformModel{
+			{Name: "sleeve", Mesh: limb.Mesh},
+			{Name: "rider", Mesh: limb.Mesh, Skeleton: &own, TRS: &placed, Children: []*gltf.PolyformModel{{Name: "cape", Mesh: limb.Mesh}}},
+		},
+	}}}, nil)
+
+	require.Len(t, doc.Skins, 2)
+	for name, root := range map[string]string{"body": "limb.0", "sleeve": "limb.0", "rider": "own.0", "cape": "own.0"} {
+		node := namedNode(t, doc, name)
+		require.NotNil(t, node.Skin, name)
+		assert.Equal(t, root, doc.Nodes[doc.Skins[*node.Skin].Joints[0]].Name, name)
+	}
+}
+
+func TestWrite_CollapsingInstancesKeepsInheritedSkins(t *testing.T) {
+	limb, skeleton := skinnedLimb(t)
+	doc := writtenDocument(t, gltf.PolyformScene{Models: []*gltf.PolyformModel{{
+		Name:     "body",
+		Mesh:     limb.Mesh,
+		Skeleton: &skeleton,
+		Children: []*gltf.PolyformModel{{Name: "left", Mesh: limb.Mesh}, {Name: "right", Mesh: limb.Mesh}},
+	}}}, &gltf.WriterOptions{GpuInstancingStrategy: gltf.WriterInstancingStrategy_Collapse})
+
+	for _, name := range []string{"left", "right"} {
+		assert.NotNil(t, namedNode(t, doc, name).Skin, name)
+		count := 0
+		for _, node := range doc.Nodes {
+			if node.Name == name {
+				count++
+			}
+		}
+		assert.Equal(t, 1, count, name)
+	}
+	assert.Empty(t, doc.ExtensionsUsed)
+}
+
+func TestWrite_MovingAModelBelowItsSkeletonFails(t *testing.T) {
+	placed := trs.Position(vector3.New(1., 0., 0.))
+	slide := func(target *gltf.PolyformModel) []gltf.PolyformAnimation {
+		return []gltf.PolyformAnimation{{Name: "slide", Channels: []gltf.PolyformAnimationChannel{{
+			Target:     target,
+			TargetPath: gltf.AnimationChannelTargetPath_TRANSLATION,
+			Sampler: gltf.PolyformAnimationSampler{
+				Interpolation: gltf.AnimationSamplerInterpolation_LINEAR,
+				Times:         []float64{0, 2},
+				Data:          gltf.Vector3AnimationSamplerData{vector3.Zero[float64](), vector3.Up[float64]()},
+			},
+		}}}}
+	}
+	for name, change := range map[string]func(group, body *gltf.PolyformModel) []gltf.PolyformAnimation{
+		"placed":        func(_, body *gltf.PolyformModel) []gltf.PolyformAnimation { body.TRS = &placed; return nil },
+		"parent placed": func(group, _ *gltf.PolyformModel) []gltf.PolyformAnimation { group.TRS = &placed; return nil },
+		"instanced": func(_, body *gltf.PolyformModel) []gltf.PolyformAnimation {
+			body.GpuInstances = []trs.TRS{placed}
+			return nil
+		},
+		"animated":        func(_, body *gltf.PolyformModel) []gltf.PolyformAnimation { return slide(body) },
+		"parent animated": func(group, _ *gltf.PolyformModel) []gltf.PolyformAnimation { return slide(group) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			limb, skeleton := skinnedLimb(t)
+			body := &gltf.PolyformModel{Name: "body", Mesh: limb.Mesh}
+			group := &gltf.PolyformModel{Name: "group", Children: []*gltf.PolyformModel{body}}
+			cat := &gltf.PolyformModel{Name: "cat", Skeleton: &skeleton, Children: []*gltf.PolyformModel{group}}
+			scene := gltf.PolyformScene{Models: []*gltf.PolyformModel{cat}, Animations: change(group, body)}
+			assert.ErrorContains(t, gltf.WriteText(scene, &bytes.Buffer{}, nil), `"body" is skinned to the skeleton of "cat"`)
+		})
+	}
+
+	limb, skeleton := skinnedLimb(t)
+	cat := &gltf.PolyformModel{Name: "cat", Skeleton: &skeleton, TRS: &placed, Children: []*gltf.PolyformModel{{Name: "body", Mesh: limb.Mesh}}}
+	assert.NoError(t, gltf.WriteText(gltf.PolyformScene{Models: []*gltf.PolyformModel{cat}, Animations: slide(cat)}, &bytes.Buffer{}, nil))
+}
+
+func nodeWorld(t *testing.T, doc *gltf.Gltf, name string) mat.Matrix4x4 {
+	t.Helper()
+	world := mat.Identity()
+	at := slices.IndexFunc(doc.Nodes, func(n gltf.Node) bool { return n.Name == name })
+	require.GreaterOrEqual(t, at, 0, name)
+	for at >= 0 {
+		node := doc.Nodes[at]
+		local := trs.Identity()
+		if node.Translation != nil {
+			local = local.SetTranslation(vector3.New(node.Translation[0], node.Translation[1], node.Translation[2]))
+		}
+		if node.Rotation != nil {
+			r := *node.Rotation
+			local = local.SetRotation(quaternion.New(vector3.New(r[0], r[1], r[2]), r[3]))
+		}
+		if node.Scale != nil {
+			local = local.SetScale(vector3.New(node.Scale[0], node.Scale[1], node.Scale[2]))
+		}
+		world = local.Matrix().Multiply(world)
+		at = slices.IndexFunc(doc.Nodes, func(n gltf.Node) bool { return slices.Contains(n.Children, at) })
+	}
+	return world
+}
+
+func TestWrite_AttachedModelsHangFromTheirJointWhereTheyWerePlaced(t *testing.T) {
+	limb, skeleton := skinnedLimb(t)
+	joint, err := skeleton.At(1)
+	require.NoError(t, err)
+	hat := primitives.Cube{Width: 1, Height: 1, Depth: 1}.Welded()
+	catAt := trs.Position(vector3.New(5., 0., 0.))
+	hatAt := trs.New(vector3.New(1., 2., 3.), quaternion.FromTheta(0.5, vector3.Up[float64]()), vector3.New(2., 2., 2.))
+	want := catAt.Multiply(hatAt)
+
+	for name, options := range map[string]*gltf.WriterOptions{
+		"default":  nil,
+		"collapse": {GpuInstancingStrategy: gltf.WriterInstancingStrategy_Collapse},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := writtenDocument(t, gltf.PolyformScene{Models: []*gltf.PolyformModel{{
+				Name:     "cat",
+				Skeleton: &skeleton,
+				TRS:      &catAt,
+				Children: []*gltf.PolyformModel{
+					{Name: "body", Mesh: limb.Mesh},
+					{Name: "hat", Mesh: &hat, TRS: &hatAt, Joint: &joint, Children: []*gltf.PolyformModel{{Name: "feather"}}},
+				},
+			}}}, options)
+
+			holder := namedNode(t, doc, joint.Name)
+			hanger := doc.Nodes[holder.Children[len(holder.Children)-1]]
+			require.Len(t, hanger.Children, 1)
+			assert.Equal(t, "hat", doc.Nodes[hanger.Children[0]].Name)
+			assert.Nil(t, namedNode(t, doc, "hat").Skin)
+			for _, model := range []string{"hat", "feather"} {
+				got := nodeWorld(t, doc, model)
+				for _, p := range []vector3.Float64{vector3.Zero[float64](), vector3.Right[float64](), vector3.Up[float64]()} {
+					assert.InDelta(t, 0, want.MulPosition(p).Distance(got.MulPosition(p)), 1e-6)
+				}
+			}
+			hats := 0
+			for _, node := range doc.Nodes {
+				if node.Name == "hat" {
+					hats++
+				}
+			}
+			assert.Equal(t, 1, hats)
+		})
+	}
+}
+
+func TestWrite_AttachedModelsKeepTheirOwnAnimationAndInstances(t *testing.T) {
+	limb, skeleton := skinnedLimb(t)
+	hat := primitives.Cube{Width: 1, Height: 1, Depth: 1}.Welded()
+	attached := &gltf.PolyformModel{
+		Name: "hat", Mesh: &hat, Joint: &skeleton,
+		GpuInstances: []trs.TRS{trs.Position(vector3.New(1., 0., 0.)), trs.Position(vector3.New(-1., 0., 0.))},
+	}
+	scene := gltf.PolyformScene{
+		Models: []*gltf.PolyformModel{{Name: "cat", Skeleton: &skeleton, Children: []*gltf.PolyformModel{{Name: "body", Mesh: limb.Mesh}, attached}}},
+	}
+
+	expanded := writtenDocument(t, scene, &gltf.WriterOptions{GpuInstancingStrategy: gltf.WriterInstancingStrategy_Expand})
+	hangers := 0
+	for _, node := range expanded.Nodes {
+		if node.Name == "hat on limb.0" {
+			hangers++
+		}
+	}
+	assert.Equal(t, 2, hangers)
+
+	attached.GpuInstances = nil
+	scene.Animations = []gltf.PolyformAnimation{{Name: "spin", Channels: []gltf.PolyformAnimationChannel{{
+		Target:     attached,
+		TargetPath: gltf.AnimationChannelTargetPath_TRANSLATION,
+		Sampler: gltf.PolyformAnimationSampler{
+			Interpolation: gltf.AnimationSamplerInterpolation_LINEAR,
+			Times:         []float64{0, 2},
+			Data:          gltf.Vector3AnimationSamplerData{vector3.Zero[float64](), vector3.Up[float64]()},
+		},
+	}}}}
+	doc := writtenDocument(t, scene, nil)
+	spin := doc.Animations[slices.IndexFunc(doc.Animations, func(a gltf.Animation) bool { return a.Name == "spin" })]
+	assert.Equal(t, "hat", doc.Nodes[*spin.Channels[0].Target.Node].Name)
+}
+
+func TestWrite_AttachingToAMissingJointFails(t *testing.T) {
+	limb, skeleton := skinnedLimb(t)
+	hat := primitives.Cube{Width: 1, Height: 1, Depth: 1}.Welded()
+	other := rig.Joint{Name: "tail.0"}
+	for name, tc := range map[string]struct {
+		model *gltf.PolyformModel
+		err   string
+	}{
+		"not in the skeleton": {
+			model: &gltf.PolyformModel{Name: "cat", Skeleton: &skeleton, Children: []*gltf.PolyformModel{{Name: "hat", Mesh: &hat, Joint: &other}}},
+			err:   `model "hat" moves with joint "tail.0", which the skeleton of "cat" does not have`,
+		},
+		"parent without a skeleton": {
+			model: &gltf.PolyformModel{Name: "cat", Children: []*gltf.PolyformModel{{Name: "hat", Mesh: &hat, Joint: &skeleton}}},
+			err:   `model "hat" moves with joint "limb.0", but its parent "cat" has no skeleton`,
+		},
+		"no parent": {
+			model: &gltf.PolyformModel{Name: "hat", Mesh: &hat, Joint: &skeleton},
+			err:   `model "hat" moves with joint "limb.0", but it has no parent with a skeleton`,
+		},
+		"skinned": {
+			model: &gltf.PolyformModel{Name: "cat", Skeleton: &skeleton, Children: []*gltf.PolyformModel{{Name: "body", Mesh: limb.Mesh, Joint: &skeleton}}},
+			err:   `model "body" is skinned to the skeleton of "cat", so "body" can not also move with one of its joints`,
+		},
+		"skinned below": {
+			model: &gltf.PolyformModel{Name: "cat", Skeleton: &skeleton, Children: []*gltf.PolyformModel{{Name: "bag", Joint: &skeleton, Children: []*gltf.PolyformModel{{Name: "body", Mesh: limb.Mesh}}}}},
+			err:   `model "body" is skinned to the skeleton of "cat", so "bag" can not also move with one of its joints`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := gltf.WriteBinary(gltf.PolyformScene{Models: []*gltf.PolyformModel{tc.model}}, io.Discard, nil)
+			assert.ErrorContains(t, err, tc.err)
+		})
+	}
 }

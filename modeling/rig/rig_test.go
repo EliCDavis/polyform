@@ -1,6 +1,7 @@
 package rig_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -399,4 +400,17 @@ func TestSkeletonFramesNodeFollowsJointOrder(t *testing.T) {
 	frames := nodes.GetNodeOutputPort[[]trs.TRS](node, "Frames").Value()
 	require.Len(t, frames, 2)
 	assert.Equal(t, vector3.New(0., 0., 1.), frames[1].Position())
+}
+
+func TestSelectJointKeepsWhatHangsBelow(t *testing.T) {
+	limb := chain(t, "limb", vector3.New(0., 0., 0.), vector3.New(0., 0., 1.), vector3.New(0., 0., 2.))
+	joint, err := limb.At(1)
+	require.NoError(t, err)
+	assert.Equal(t, "limb.1", joint.Name)
+	assert.Len(t, joint.Children, 1)
+
+	for _, index := range []int{-1, 3} {
+		_, err = limb.At(index)
+		assert.EqualError(t, err, fmt.Sprintf(`no joint %d in "limb.0", which has 3`, index))
+	}
 }

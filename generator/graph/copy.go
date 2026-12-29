@@ -50,6 +50,13 @@ func (root *Instance) copyDefinition(placement *SubgraphInstanceNode, feed func(
 	if _, err := clone.settle(refuseConflicts); err != nil {
 		return nil, fmt.Errorf("copying sub-graph %q: %w", placement.subGraphID, err)
 	}
+
+	// Built now, not on first read: each build outdates every memoized input version.
+	for _, id := range slices.Sorted(maps.Keys(clone.nodesByID)) {
+		if nested, ok := clone.nodesByID[id].(*SubgraphInstanceNode); ok {
+			nested.LiveGraph()
+		}
+	}
 	return clone, nil
 }
 

@@ -2,6 +2,7 @@ package motion
 
 import (
 	"github.com/EliCDavis/polyform/generator/registry"
+	"github.com/EliCDavis/polyform/math/quaternion"
 	"github.com/EliCDavis/polyform/modeling/animation"
 	"github.com/EliCDavis/polyform/modeling/rig"
 	"github.com/EliCDavis/polyform/nodes"
@@ -13,6 +14,7 @@ func init() {
 	factory := &refutil.TypeFactory{}
 
 	refutil.RegisterType[nodes.Struct[BendNode]](factory)
+	refutil.RegisterType[nodes.Struct[ReachNode]](factory)
 
 	registry.Register(factory)
 }
@@ -50,4 +52,46 @@ func (n BendNode) Out(out *nodes.StructOutput[rig.Joint]) {
 	}.Apply(chain, nodes.GetOutputValue(out, n.Clip))
 	out.CaptureError(err)
 	out.Set(bent)
+}
+
+type ReachNode struct {
+	Skeleton  nodes.Output[rig.Joint]
+	Clip      nodes.Output[rig.Clip]
+	End       nodes.Output[rig.Joint]                               `description:"Chain whose first joint is placed, matched by name."`
+	Positions nodes.Output[animation.Frames[vector3.Float64]]       `description:"Where End goes, in model space."`
+	Rotations nodes.Output[animation.Frames[quaternion.Quaternion]] `description:"Turns of End from rest, about the model's axes."`
+	Bend      nodes.Output[vector3.Float64]                         `description:"Way the middle joint points at rest, its own when unset."`
+}
+
+func (ReachNode) Description() string {
+	return "Turns the two bones above a joint so it follows a path over a clip."
+}
+
+func (ReachNode) Keywords() []string {
+	return []string{"inverse kinematics", "ik"}
+}
+
+func (n ReachNode) Out(out *nodes.StructOutput[rig.Joint]) {
+	if n.Skeleton == nil {
+		out.CaptureError(nodes.NilInputError{Input: n.Skeleton})
+		return
+	}
+	skeleton := nodes.GetOutputValue(out, n.Skeleton)
+	if n.Clip == nil || n.Positions == nil {
+		out.Set(skeleton)
+		return
+	}
+	if n.End == nil {
+		out.CaptureError(nodes.NilInputError{Input: n.End})
+		out.Set(skeleton)
+		return
+	}
+	reached, err := Reach{
+		End:       nodes.GetOutputValue(out, n.End),
+		Positions: nodes.GetOutputValue(out, n.Positions),
+		Rotations: nodes.TryGetOutputValue(out, n.Rotations, nil),
+		Bend:      nodes.GetOutputValue(out, n.Bend),
+	}.Apply(skeleton, nodes.GetOutputValue(out, n.Clip))
+	out.CaptureError(err)
+	out.Set(reached)
 }

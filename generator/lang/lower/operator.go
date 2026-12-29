@@ -252,7 +252,7 @@ func (l *lowerer) function(s *scope, v *syntax.FunctionCall, expected catalog.Ty
 		if count != f.arity {
 			l.fail(v.Position, "%s takes %d vector(s), not %d", v.Name, f.arity, count)
 		}
-		arguments, shape := l.functionArguments(s, v, true)
+		arguments, shape := l.functionArguments(s, v, true, "")
 		f.call.name = fmt.Sprintf("vector%d.%s", shape.Vector, f.call.name)
 		if !f.vector {
 			shape = catalog.Shape{List: shape.List, Int: wanted.Int && wanted.Vector == 0}
@@ -260,8 +260,12 @@ func (l *lowerer) function(s *scope, v *syntax.FunctionCall, expected catalog.Ty
 		return l.synthesize(s, v.Position, f.call, expected, shape, arguments...)
 	}
 
-	arguments, shape := l.functionArguments(s, v, false)
 	f := numberFunctions[v.Name]
+	var each catalog.Type
+	if f.generic && wanted.Int {
+		each = "int"
+	}
+	arguments, shape := l.functionArguments(s, v, false, each)
 	switch {
 	case f.arity == 0 && count == 0:
 		l.fail(v.Position, "%s needs at least one value", v.Name)
@@ -283,11 +287,11 @@ func (l *lowerer) function(s *scope, v *syntax.FunctionCall, expected catalog.Ty
 	return l.synthesize(s, v.Position, f.call.of(shape.Elem()), expected, shape, arguments...)
 }
 
-func (l *lowerer) functionArguments(s *scope, v *syntax.FunctionCall, vectors bool) ([]operand, catalog.Shape) {
+func (l *lowerer) functionArguments(s *scope, v *syntax.FunctionCall, vectors bool, expected catalog.Type) ([]operand, catalog.Shape) {
 	arguments := make([]operand, len(v.Arguments))
 	shape := catalog.Shape{Int: !vectors}
 	for i, e := range v.Arguments {
-		arguments[i] = l.lower(s, e, "")
+		arguments[i] = l.lower(s, e, expected)
 		typ := l.typeOf(arguments[i])
 		got, ok := typ.Shape()
 		switch {

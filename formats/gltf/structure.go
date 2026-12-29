@@ -135,7 +135,7 @@ type Texture struct {
 // https://github.com/KhronosGroup/glTF/blob/main/specification/2.0/schema/skin.schema.json
 type Skin struct {
 	ChildOfRootProperty
-	InverseBindMatrices GltfId   `json:"inverseBindMatrices,omitempty"` // The index of the accessor containing the floating-point 4x4 inverse-bind matrices. Its `accessor.count` property **MUST** be greater than or equal to the number of elements of the `joints` array. When undefined, each matrix is a 4x4 identity matrix.
+	InverseBindMatrices *GltfId  `json:"inverseBindMatrices,omitempty"` // The index of the accessor containing the floating-point 4x4 inverse-bind matrices. Its `accessor.count` property **MUST** be greater than or equal to the number of elements of the `joints` array. When undefined, each matrix is a 4x4 identity matrix.
 	Skeleton            GltfId   `json:"skeleton,omitempty"`            // The index of the node used as a skeleton root. The node **MUST** be the closest common root of the joints hierarchy or a direct or indirect parent node of the closest common root.
 	Joints              []GltfId `json:"joints"`                        // Indices of skeleton nodes, used as joints in this skin.
 }
@@ -177,7 +177,7 @@ func (t Texture) equal(other Texture) bool {
 
 	for key, val := range t.Extensions {
 		otherVal, exists := other.Extensions[key]
-		if !exists || otherVal != val {
+		if !exists || !comparableEqual(otherVal, val) {
 			return false
 		}
 	}

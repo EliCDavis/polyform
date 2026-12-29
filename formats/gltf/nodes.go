@@ -115,7 +115,8 @@ type ModelNode struct {
 	MorphTargets []nodes.Output[morph.Target]
 	MorphWeights nodes.Output[[]float64] `description:"Weights to be applied to the morph targets."`
 
-	Skeleton nodes.Output[rig.Joint] `description:"Skins the mesh and writes each clip as an animation."`
+	Skeleton nodes.Output[rig.Joint] `description:"Skins this model and its children, one animation per clip."`
+	Joint    nodes.Output[rig.Joint] `description:"Moves with this chain's first joint in the parent's skeleton."`
 }
 
 func (gmnd ModelNode) Description() string {
@@ -139,6 +140,7 @@ func (gmnd ModelNode) Out(out *nodes.Lifted[*PolyformModel]) {
 	targets := nodes.GetOutputValues(out, gmnd.MorphTargets)
 	weights := nodes.TryGetOutputValue(out, gmnd.MorphWeights, nil)
 	skeleton := nodes.TryGetOutputReference(out, gmnd.Skeleton, nil)
+	joint := nodes.TryGetOutputReference(out, gmnd.Joint, nil)
 
 	nodes.Zip5(
 		out,
@@ -159,6 +161,7 @@ func (gmnd ModelNode) Out(out *nodes.Lifted[*PolyformModel]) {
 				Children:     children,
 				Light:        light,
 				Skeleton:     skeleton,
+				Joint:        joint,
 			}
 			if gmnd.Mesh != nil {
 				model.Mesh = &mesh

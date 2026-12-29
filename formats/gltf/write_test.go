@@ -30,6 +30,24 @@ func (m mockTextureExtension) IsInfo() bool {
 	return false
 }
 
+type uncomparableTextureExtension struct {
+	mockTextureExtension
+	data map[string]any
+}
+
+func TestWriteTexturesWithUncomparableExtensions(t *testing.T) {
+	mesh := cube()
+	model := func() *gltf.PolyformModel {
+		return &gltf.PolyformModel{Mesh: &mesh, Material: &gltf.PolyformMaterial{
+			PbrMetallicRoughness: &gltf.PolyformPbrMetallicRoughness{BaseColorTexture: &gltf.PolyformTexture{
+				URI:        "a.png",
+				Extensions: []gltf.TextureExtension{uncomparableTextureExtension{}},
+			}},
+		}}
+	}
+	assert.NoError(t, gltf.WriteBinary(gltf.PolyformScene{Models: []*gltf.PolyformModel{model(), model()}}, &bytes.Buffer{}, nil))
+}
+
 func TestWriteBasicTri(t *testing.T) {
 	// ARRANGE ================================================================
 	tri := modeling.NewTriangleMesh([]int{0, 1, 2}).
